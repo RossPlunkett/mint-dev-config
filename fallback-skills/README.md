@@ -108,3 +108,4 @@ around it. Only the files inside each skill directory are bundled.
   of that file at run time; this one is for sessions outside the office.
 - `show-me`: copied from `RossPlunkett/new-agent-office` `cli-skills/show-me`. MIT
   license from HumanLayer, in its `LICENSE`.
+- `runoffice`: written here; drives `dotfiles/local-bin/office-open`.

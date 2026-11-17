@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
 # Open the Agent Office (Railway, through its SSH tunnel) in a Chrome incognito
-# window on the current desktop. Reuses a live tunnel on the port; otherwise
-# starts new-agent-office's scripts/startOffice.sh in the background and waits.
+# window. Reuses a live tunnel on the port; otherwise starts new-agent-office's
+# scripts/startOffice.sh in the background and waits.
+#
+#   office-open            new window on the focused desktop (Super+D launcher)
+#   office-open next       bspwm: first empty desktop on the focused monitor
+#                          (a new numbered one if none), fullscreen
+#   office-open <desktop>  bspwm: that desktop (created on the focused monitor
+#                          if absent), fullscreen
+#
 # OFFICE_REPO overrides the checkout (default ~/dev/new-agent-office);
 # OFFICE_PORT the local port (default 4600).
 set -euo pipefail
@@ -9,6 +16,7 @@ repo="${OFFICE_REPO:-$HOME/dev/new-agent-office}"
 port="${OFFICE_PORT:-4600}"
 url="http://localhost:$port/"
 log="${XDG_RUNTIME_DIR:-/tmp}/office-tunnel.log"
+target="${1:-}"
 
 say() {
     printf '%s\n' "$1" >&2
@@ -27,5 +35,46 @@ if ! up; then
     up || { say "Office tunnel not ready after 30s; see $log"; exit 1; }
 fi
 
-# New windows land on the focused desktop (bspwm and i3 alike).
-exec google-chrome --incognito --new-window "$url" >/dev/null 2>&1
+chrome() { setsid google-chrome --incognito --new-window "$url" >/dev/null 2>&1 </dev/null & }
+
+if [[ -z "$target" ]]; then
+    # New windows land on the focused desktop (bspwm and i3 alike).
+    chrome
+    exit 0
+fi
+
+bspc query -M >/dev/null 2>&1 || { say "office-open $target needs a running bspwm"; exit 1; }
+mon="$(bspc query -M -m focused)"
+
+if [[ "$target" == next ]]; then
+    target=""
+    for d in $(bspc query -D -m "$mon"); do
+        if [[ -z "$(bspc query -N -d "$d" -n .window 2>/dev/null)" ]]; then
+            target="$(bspc query -D -d "$d" --names)"
+            break
+        fi
+    done
+    if [[ -z "$target" ]]; then
+        n=1
+        while bspc query -D -d "$n" >/dev/null 2>&1; do n=$((n + 1)); done
+        target="$n"
+    fi
+fi
+
+bspc query -D -d "$target" >/dev/null 2>&1 || bspc monitor "$mon" -a "$target"
+bspc desktop "$target" -f
+
+# Find Chrome's new window by diffing (an incognito window joining a running
+# Chrome ignores --class, so rules can't target it), then pin and fullscreen it.
+before="$(bspc query -N -n .window | sort)"
+chrome
+win=""
+for _ in $(seq 40); do
+    sleep 0.25
+    win="$(comm -13 <(printf '%s\n' "$before") <(bspc query -N -n .window | sort) | head -1)"
+    [[ -n "$win" ]] && break
+done
+[[ -n "$win" ]] || { say "Chrome window did not appear"; exit 1; }
+bspc node "$win" -d "$target" 2>/dev/null || true  # nonzero if already there
+bspc node "$win" -t fullscreen
+printf 'office: desktop %s, window %s, %s\n' "$target" "$win" "$url"
