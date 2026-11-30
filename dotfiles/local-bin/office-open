@@ -4,11 +4,12 @@
 # scripts/startOffice.sh in the background and waits.
 #
 #   office-open            new window on the focused desktop (Super+D launcher)
-#   office-open next       bspwm: first empty desktop on the focused monitor
+#   office-open next       first empty desktop/workspace on the focused monitor
 #                          (a new numbered one if none), fullscreen
-#   office-open <desktop>  bspwm: that desktop (created on the focused monitor
-#                          if absent), fullscreen
+#   office-open <desktop>  that desktop/workspace (created if absent), fullscreen
 #
+# The window manager is detected (wmctrl -m, then the running process). If
+# neither names bspwm or i3, it tries bspwm, then i3. OFFICE_WM=bspwm|i3 forces one.
 # OFFICE_REPO overrides the checkout (default ~/dev/new-agent-office);
 # OFFICE_PORT the local port (default 4600).
 set -euo pipefail
@@ -43,7 +44,56 @@ if [[ -z "$target" ]]; then
     exit 0
 fi
 
-bspc query -M >/dev/null 2>&1 || { say "office-open $target needs a running bspwm"; exit 1; }
+detect_wm() {
+    local name=""
+    if [[ -n "${OFFICE_WM:-}" ]]; then name="$OFFICE_WM"
+    elif command -v wmctrl >/dev/null 2>&1; then
+        name="$(wmctrl -m 2>/dev/null | sed -n 's/^Name: //p' | tr '[:upper:]' '[:lower:]')"
+    fi
+    case "$name" in
+        *bspwm*) echo bspwm; return ;;
+        i3*) echo i3; return ;;
+    esac
+    pgrep -x bspwm >/dev/null 2>&1 && { echo bspwm; return; }
+    pgrep -x i3 >/dev/null 2>&1 && { echo i3; return; }
+    # Nothing recognised: fall back to bspwm, then i3, whichever answers.
+    bspc query -M >/dev/null 2>&1 && { echo bspwm; return; }
+    i3-msg -t get_version >/dev/null 2>&1 && { echo i3; return; }
+    echo none
+}
+
+open_i3() {
+    local ws
+    if [[ "$target" == next ]]; then
+        local used n=1
+        used=" $(i3-msg -t get_workspaces | grep -oE '"num":-?[0-9]+' | cut -d: -f2 | tr '\n' ' ')"
+        while [[ "$used" == *" $n "* ]]; do n=$((n + 1)); done
+        target="$n"
+    fi
+    if [[ "$target" =~ ^[0-9]+$ ]]; then ws="workspace number $target"; else ws="workspace \"$target\""; fi
+    i3-msg -q "$ws"
+    # Find Chrome's new window by diffing X window ids in the tree.
+    ids() { i3-msg -t get_tree | grep -oE '"window":[0-9]+' | cut -d: -f2 | sort; }
+    local before win=""
+    before="$(ids)"
+    chrome
+    for _ in $(seq 40); do
+        sleep 0.25
+        win="$(comm -13 <(printf '%s\n' "$before") <(ids) | head -1)"
+        [[ -n "$win" ]] && break
+    done
+    [[ -n "$win" ]] || { say "Chrome window did not appear"; exit 1; }
+    i3-msg -q "[id=$win] move container to $ws; [id=$win] fullscreen enable"
+    printf 'office: i3 workspace %s, window %s, %s\n' "$target" "$win" "$url"
+}
+
+wm="$(detect_wm)"
+case "$wm" in
+    i3) open_i3; exit 0 ;;
+    bspwm) ;;
+    *) say "office-open $target: no bspwm or i3 found"; exit 1 ;;
+esac
+
 mon="$(bspc query -M -m focused)"
 
 if [[ "$target" == next ]]; then
@@ -77,4 +127,4 @@ done
 [[ -n "$win" ]] || { say "Chrome window did not appear"; exit 1; }
 bspc node "$win" -d "$target" 2>/dev/null || true  # nonzero if already there
 bspc node "$win" -t fullscreen
-printf 'office: desktop %s, window %s, %s\n' "$target" "$win" "$url"
+printf 'office: bspwm desktop %s, window %s, %s\n' "$target" "$win" "$url"
