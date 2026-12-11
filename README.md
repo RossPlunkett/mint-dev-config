@@ -115,6 +115,10 @@ This records a local marker at `~/.config/mint-dev-config/blender-software-rende
 ./scripts/install-blender.sh --hardware-rendering
 ```
 
+## Agent Office program
+
+`dotfiles/local-bin/agent-office` (linked to `~/.local/bin/agent-office` by `install-config.sh`) runs the office in `~/dev/new-agent-office`'s fork on this machine from the command line: `agent-office install` clones and builds the office into the machine's install clone and installs the worker tools (asks for sudo); `update` fast-forwards that clone to its branch, rebuilds and restarts it if it was running; `start` (or `run`) starts it in the background; `stop` (or `exit`, `quit`) stops it and its agents, saved work kept; `status` and `logs [-f]` show it. The port, install clone, office data and branch belong to the machine: the table in the script is keyed by the DMI product, so this ThinkPad X230 runs on port 4700 from `~/agent-office-x230`. An office started by hand from that clone is found and stopped too, and nothing else is ever signalled. `tests/test-agent-office.sh` covers the failure paths without touching a running office.
+
 ## Exclusions and machine state
 
 Do not provision T3 (desktop, CLI, service, shortcuts, or URL handler), Zig, karaoke projects/workflows, Antigravity, REAPER, neofetch, ChatGPT desktop, Input Leap, or Steam/games. Excluded tools already present on this machine are left alone. Previously managed old workflow and T3-keybinding links are backed up when configuration is reapplied; independently managed files are not removed.

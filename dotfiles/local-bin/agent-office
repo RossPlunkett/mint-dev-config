@@ -1,0 +1,209 @@
+#!/usr/bin/env bash
+# Agent Office on this machine, from the command line (registered in install-config.sh, so ~/.local/bin/agent-office).
+#
+#   agent-office install          clone the office into its install directory, build it, install the worker tools
+#   agent-office update           fast-forward the install to origin's branch, rebuild, restart it if it was running
+#   agent-office start | run      start the office in the background on this machine's port
+#   agent-office stop | exit | quit   stop the office and its agents (saved work is kept)
+#   agent-office status           whether it runs, where, and its install
+#   agent-office logs [-f]        the office's log (-f follows it)
+#
+# The port, install directory, state and data belong to the machine, not the program: the table below
+# is keyed by the DMI product ("ThinkPad X230" -> x230), or AGENT_OFFICE_MACHINE names one. An office
+# started by hand from the same install directory is found and stopped too; nothing else is touched,
+# and the development checkout (~/dev/new-agent-office) is never run as an office.
+#
+# Overrides (for tests): AGENT_OFFICE_MACHINE, AGENT_OFFICE_INSTALL_DIR, AGENT_OFFICE_REPO, AGENT_OFFICE_BRANCH.
+set -euo pipefail
+
+say() { printf '%s\n' "$*"; }
+die() { printf 'agent-office: %s\n' "$*" >&2; exit 1; }
+
+# ---- the machine's office -------------------------------------------------------------------------
+# Each entry: port, host, install clone, branch, office state (AGENT_OFFICE_HOME), floors' clones, extra flags.
+machine_id() {
+  if [[ -n "${AGENT_OFFICE_MACHINE:-}" ]]; then printf '%s' "$AGENT_OFFICE_MACHINE"; return; fi
+  case "$(tr '[:upper:] ' '[:lower:]-' </sys/class/dmi/id/product_version 2>/dev/null || true)" in
+    thinkpad-x230) printf 'x230' ;;
+    *) printf '' ;;
+  esac
+}
+
+MACHINE="$(machine_id)"
+case "$MACHINE" in
+  x230)
+    PORT=4700
+    HOST=0.0.0.0
+    INSTALL="$HOME/agent-office-x230"
+    BRANCH=main
+    OFFICE_HOME="$HOME/.agent-office-x230"
+    PROJECTS="$HOME/office-x230/floors"
+    # This machine runs no n8n: the office never checks for it, and every start uses the built-in path.
+    EXTRA_ENV=(AGENT_OFFICE_MACHINE=x230 AGENT_OFFICE_N8N=off)
+    EXTRA_ARGS=(--max-workers 1 --no-open)
+    ;;
+  *) ;; # no profile: help still works; every other command says so and stops
+esac
+# Overrides for tests and unusual installs (the defaults above stay the machine's).
+INSTALL="${AGENT_OFFICE_INSTALL_DIR:-${INSTALL:-}}"
+REPO="${AGENT_OFFICE_REPO:-https://github.com/RossPlunkett/new-agent-office.git}"
+BRANCH="${AGENT_OFFICE_BRANCH:-${BRANCH:-main}}"
+DEV_CHECKOUT="$HOME/dev/new-agent-office"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/agent-office"
+LOG="$STATE/office.log"
+
+need_machine() {
+  [[ -n "${PORT:-}" ]] || die "no office profile for machine '${MACHINE:-unknown}': add it to the table in $0, or set AGENT_OFFICE_MACHINE"
+  [[ -n "$INSTALL" ]] || die "no install directory for $MACHINE"
+  if [[ "$(realpath -m "$INSTALL")" == "$(realpath -m "$DEV_CHECKOUT")" ]]; then
+    die "$INSTALL is the development checkout; the office runs from its own install clone"
+  fi
+}
+
+# ---- finding the running office -------------------------------------------------------------------
+# PIDs of processes running this machine's office: started from the install clone (its cwd) and
+# running bin/agent-office.js, whether through `npm start` or directly.
+office_pids() {
+  [[ -n "$INSTALL" && -d "$INSTALL" ]] || return 0
+  python3 - "$INSTALL" <<'PY'
+import os, pathlib, sys
+root = os.path.realpath(sys.argv[1])
+for p in pathlib.Path('/proc').iterdir():
+    if not p.name.isdigit():
+        continue
+    try:
+        if p.stat().st_uid != os.getuid() or os.path.realpath(p / 'cwd') != root:
+            continue
+        args = (p / 'cmdline').read_bytes().split(b'\0')
+        if any(a == b'bin/agent-office.js' or a.endswith(b'/bin/agent-office.js') for a in args):
+            print(p.name)
+    except (OSError, PermissionError):
+        pass
+PY
+}
+
+is_up() { curl -s -o /dev/null -m 2 "http://localhost:$PORT/"; }
+
+# ---- commands -------------------------------------------------------------------------------------
+cmd_status() {
+  need_machine
+  local pids
+  pids=$(office_pids | tr '\n' ' ' | sed 's/ *$//')
+  say "machine   $MACHINE"
+  say "install   $INSTALL ($(git -C "$INSTALL" log -1 --format='%h %s' 2>/dev/null || echo 'not installed'))"
+  say "data      $OFFICE_HOME"
+  if [[ -n "$pids" ]]; then
+    say "office    running (PID ${pids// /,}) at http://localhost:$PORT/"
+  else
+    say "office    stopped (port $PORT)"
+  fi
+}
+
+install_tools() {
+  # The container's worker tools, from the clone's own installer; idempotent, asks for sudo when it installs.
+  say "==> Checking and installing the worker tools (asks for sudo when something is missing)"
+  bash -c '. "$1/deploy/worker-tools.sh"; install_worker_tools "$1" "$(dpkg --print-architecture)"' _ "$INSTALL"
+}
+
+cmd_install() {
+  need_machine
+  [[ -z "$(office_pids)" ]] || die "the office is running: agent-office stop first, then install (it rebuilds the clone it runs from)"
+  if [[ ! -d "$INSTALL/.git" ]]; then
+    say "==> Cloning $REPO ($BRANCH) into $INSTALL"
+    git clone --branch "$BRANCH" "$REPO" "$INSTALL"
+  fi
+  say "==> Building the office in $INSTALL"
+  (cd "$INSTALL" && npm ci --no-audit --no-fund && npm run build)
+  install_tools
+  say "installed. Start it with: agent-office start"
+}
+
+cmd_update() {
+  need_machine
+  [[ -d "$INSTALL/.git" ]] || die "not installed: run agent-office install"
+  [[ -z "$(git -C "$INSTALL" status --porcelain)" ]] || die "$INSTALL has local changes; update refuses to touch them"
+  local was_running=0
+  [[ -n "$(office_pids)" ]] && was_running=1
+  # Stopped before anything under the clone changes: the running office loads its code and modules from it.
+  if ((was_running)); then cmd_stop; fi
+  say "==> Fetching $BRANCH"
+  git -C "$INSTALL" pull --ff-only origin "$BRANCH"
+  say "==> Rebuilding"
+  (cd "$INSTALL" && npm ci --no-audit --no-fund && npm run build)
+  install_tools
+  say "updated to $(git -C "$INSTALL" log -1 --format='%h %s')"
+  if ((was_running)); then cmd_start; else say "the office was not running; start it with agent-office start"; fi
+}
+
+cmd_start() {
+  need_machine
+  [[ -f "$INSTALL/dist/server/server/cli.js" ]] || die "not built: run agent-office install"
+  if [[ -n "$(office_pids)" ]]; then
+    say "already running at http://localhost:$PORT/ (no second office started)"
+    return 0
+  fi
+  mkdir -p "$STATE" "$OFFICE_HOME" "$PROJECTS"
+  (
+    exec 9>"$STATE/lock"
+    flock -w 10 9 || die "another agent-office command is busy"
+    cd "$INSTALL"
+    env "${EXTRA_ENV[@]}" AGENT_OFFICE_HOME="$OFFICE_HOME" AGENT_OFFICE_PROJECTS="$PROJECTS" PORT="$PORT" \
+      setsid nohup npm start -- --port "$PORT" --host "$HOST" "${EXTRA_ARGS[@]}" >>"$LOG" 2>&1 </dev/null 9>&- &
+  )
+  for ((i = 0; i < 90; i++)); do
+    if is_up; then
+      say "running at http://localhost:$PORT/ (log: $LOG)"
+      return 0
+    fi
+    sleep 1
+  done
+  die "the office did not answer on port $PORT within 90 s; see $LOG"
+}
+
+cmd_stop() {
+  need_machine
+  local pids
+  pids=$(office_pids)
+  if [[ -z "$pids" ]]; then
+    say "not running"
+    return 0
+  fi
+  say "stopping the office and its agents (saved work is kept)"
+  # shellcheck disable=SC2086
+  kill -TERM $pids 2>/dev/null || true
+  for ((i = 0; i < 60; i++)); do
+    [[ -z "$(office_pids)" ]] && { say "stopped"; return 0; }
+    sleep 1
+  done
+  die "still running after 60 s (PID $(office_pids | tr '\n' ' ')); it was sent SIGTERM only, so check it before doing more"
+}
+
+cmd_logs() {
+  [[ -f "$LOG" ]] || die "no log yet at $LOG"
+  if [[ "${1:-}" == -f ]]; then exec tail -n 100 -f "$LOG"; fi
+  tail -n 100 "$LOG"
+}
+
+usage() {
+  cat <<'EOF'
+Usage: agent-office <command>
+
+  install               clone the office, build it, install the worker tools (asks for sudo)
+  update                fast-forward to the branch, rebuild, restart if it was running
+  start | run           start the office in the background
+  stop | exit | quit    stop the office and its agents (saved work is kept)
+  status                whether it runs, and where
+  logs [-f]             the log; -f follows it
+EOF
+}
+
+case "${1:-}" in
+  install) cmd_install ;;
+  update) cmd_update ;;
+  start | run) cmd_start ;;
+  stop | exit | quit) cmd_stop ;;
+  status) cmd_status ;;
+  logs) shift; cmd_logs "${1:-}" ;;
+  "" | help | -h | --help) usage ;;
+  *) usage >&2; die "unknown command: $1" ;;
+esac
