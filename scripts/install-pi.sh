@@ -85,11 +85,39 @@ if backup:
     print(f'Previous Pi configuration backed up to {backup}')
 PY
 
-pi install npm:pi-claude-bridge@0.9.2
-pi install npm:pi-subagents@0.83.0
-pi install npm:@nguyenquangthai/pi-omp-theme@1.0.15
-pi install npm:pi-mcp-adapter@5.2.0
-pi install npm:pi-usage-limits@0.1.4
+pi install npm:pi-claude-bridge@0.13.3
+pi install npm:pi-subagents@0.90.0
+pi install npm:@nguyenquangthai/pi-omp-theme@1.0.26
+pi install npm:pi-mcp-adapter@7.0.1
+pi install npm:pi-usage-limits@0.1.5
 pi install "$ROOT/pi"
+
+# Office Pi resources from a new-agent-office checkout (its container image's Pi profile), when present.
+# Only what this profile lacks: fry-me (interactive questionnaire), the subagent inspector fallback,
+# slice view/skill, the office user-session section and the double-pass/beam/usb skills. Its flair,
+# chat title, theme and prompt loader duplicate ours and stay filtered out.
+OFFICE="${OFFICE_REPO:-$HOME/dev/new-agent-office}"
+if [[ -f "$OFFICE/deploy/container/pi/package.json" && -f "$OFFICE/pi-comms/skills/fry-me/package.json" ]]; then
+    python3 - "$OFFICE" <<'PY'
+import json, os, sys
+from pathlib import Path
+office = Path(sys.argv[1]).resolve()
+agent = Path(os.environ.get('PI_CODING_AGENT_DIR', Path.home() / '.pi/agent')).expanduser().resolve()
+path = agent / 'settings.json'
+settings = json.loads(path.read_text())
+resources, fry = str(office / 'deploy/container/pi'), str(office / 'pi-comms/skills/fry-me')
+src = lambda e: e if isinstance(e, str) else e.get('source')
+packages = [e for e in settings.get('packages', []) if src(e) not in (resources, fry)]
+packages.append(fry)
+packages.append({'source': resources,
+                 'extensions': ['user-session.mjs', 'subagent-inspector.mjs', 'slice-view.mjs', 'slice-skill.mjs'],
+                 'themes': [], 'prompts': []})
+settings['packages'] = packages
+path.write_text(json.dumps(settings, indent=2) + '\n')
+PY
+    # Upstream bug fix the office image applies: recover malformed usage-cache locks (pinned to 0.1.5).
+    usage="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/npm/node_modules/pi-usage-limits"
+    [[ -d "$usage" ]] && node "$OFFICE/deploy/container/patch-pi-usage-limits.mjs" "$usage"
+fi
 printf '\nPi profile installed. Keep this checkout in place; start a NEW session.\n'
 printf 'Authenticate Claude Code separately; use Pi /login for OpenAI. See %s/pi/README.md.\n' "$ROOT"

@@ -15,7 +15,7 @@ cd ~/mint-dev-config
 ./bootstrap.sh --with-projects
 ```
 
-`--with-projects` checks out the Ross-o-Fone client, server, and Sauce under `~/dev/ross-o-fone`. Use `--skip-build` to clone without running project dependency installs or the initial JUCE desktop build. Private checkouts are deferred until GitHub CLI authentication is ready; finish [AUTH_CHECKLIST.md](AUTH_CHECKLIST.md), then rerun bootstrap.
+`--with-projects` checks out the Ross-o-Fone client, server, Sauce and drift-native under `~/dev/ross-o-fone`. Use `--skip-build` to clone without running project dependency installs, the initial JUCE desktop build or the Wicked Engine build. Private checkouts are deferred until GitHub CLI authentication is ready; finish [AUTH_CHECKLIST.md](AUTH_CHECKLIST.md), then rerun bootstrap.
 
 Existing configuration is backed up under `~/.config-backups` before repository links replace it. Repeat runs are supported. This is an installation recipe, not an uninstaller: excluding a tool does not remove an independently installed copy or its data from an existing machine.
 
@@ -24,8 +24,9 @@ Log out and select **i3** at the login screen. Log out or reboot after Docker gr
 ## Recorded software
 
 - i3, GNOME Terminal, dmenu, CopyQ, screen locking, screenshot tools, and portable Bash configuration; Cinnamon remains available.
-- APT development tools, JUCE and PipeWire/JACK/ALSA dependencies with [low-latency audio](#low-latency-audio) settings, Android prerequisites, **ripgrep owned by APT**, and Docker Engine/CLI, containerd, Buildx, and Compose.
-- Tailscale, Chrome, Android Studio and Scrivano (user Flatpaks).
+- APT development tools, JUCE and PipeWire/JACK/ALSA dependencies with [low-latency audio](#low-latency-audio) settings, Wicked Engine build/runtime dependencies (SDL2, Vulkan, lld), Android prerequisites (adb, JDK), **ripgrep owned by APT**, and Docker Engine/CLI, containerd, Buildx, and Compose.
+- Tailscale, Chrome and Scrivano (user Flatpak). Android Studio is no longer installed.
+- Wicked Engine and its Editor, Release, at drift-native's pinned commit (`native/scripts/wicked-build.sh --editor`, 4 jobs by default; `WICKED_JOBS` overrides) under `~/workspace/wicked-engine`, built with the projects.
 - Homebrew Neovim, GitHub CLI, lazygit, gitui, dysk, and LuaRocks. Node and `http-server` are not declared in Homebrew.
 - NVM Node 22; npm Claude Code, Railway CLI, `http-server`, Bun, and Pi (`@earendil-works/pi-coding-agent`).
 - **OMP and Codex standalone installers**, OpenCode, CodeRabbit, uv, and uv-managed trafilatura.
@@ -65,6 +66,8 @@ Bash retains its caller's working directory rather than automatically entering a
 `chrome-clean` remains an explicit helper. It deletes the Chrome Default profile's session-recovery data before launching Chrome; do not use it when you want session restoration.
 
 Links open through `chrome-clean-link`, the default browser handler: a new `chrome-clean` window on the next unused numbered i3 workspace.
+
+**`office-5379`** runs the 5379's local Agent Office without n8n (`AGENT_OFFICE_N8N=off`), from its own install clone `~/agent-office-5379` (`npm ci && npm run build` there), on `localhost:4700`: `office-5379 start|run` starts it in the background, `quit|exit` stops it and everything it started, `status` and `log` report. State is in `~/.agent-office-5379`, floors in `~/office-5379/floors`.
 
 **Super+D → office** (`office-open`) opens the Agent Office in a Chrome incognito window on the current desktop. It reuses a live tunnel on `localhost:4600`, otherwise starts `~/dev/new-agent-office/scripts/startOffice.sh --no-open` in the background (log: `$XDG_RUNTIME_DIR/office-tunnel.log`) and waits up to 30s. The tunnel stays up after the window closes; stop it with `pkill -f "railway.sh open --name oaken-delta"`. `OFFICE_REPO` and `OFFICE_PORT` override the checkout and port. `office-open next` or `office-open <desktop>` instead puts the window, fullscreen, on the first empty desktop of the focused monitor or the named one (created if absent). It detects the running window manager (`wmctrl -m`, then the process list), falling back to bspwm, then i3; `OFFICE_WM=bspwm|i3` forces one. The `/runoffice` skill uses this.
 

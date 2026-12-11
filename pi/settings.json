@@ -20,7 +20,8 @@
         "tools": "inherit"
       },
       "reviewer": {
-        "tools": "inherit"
+        "tools": "inherit",
+        "disabled": true
       },
       "researcher": {
         "tools": "inherit"

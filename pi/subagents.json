@@ -3,7 +3,7 @@
   "fleetView": true,
   "fleetViewPlacement": "aboveEditor",
   "asyncWidget": false,
-  "asyncByDefault": false,
+  "asyncByDefault": true,
   "defaultSubagentContext": "fresh",
   "toolActivation": "eager",
   "authorityPolicy": {

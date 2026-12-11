@@ -133,6 +133,13 @@ pipewire-pulse
 libspa-0.2-jack
 wireplumber
 
+# Wicked Engine (drift-native) build and runtime: SDL2, Vulkan, lld
+libsdl2-dev
+libvulkan-dev
+vulkan-tools
+mesa-vulkan-drivers
+lld
+
 # External-repository packages installed by bootstrap
 docker-ce
 docker-ce-cli

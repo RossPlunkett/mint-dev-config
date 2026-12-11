@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# The 5379's local Agent Office (new-agent-office), without n8n, run like scripts/x230-office.sh:
+# from its own install clone on origin/main, never the ~/dev/new-agent-office development checkout.
+#
+#   office-5379 start | run    start it in the background (opens the browser, signed in)
+#   office-5379 quit  | exit   stop it and everything it started
+#   office-5379 status         is it running, where, and its log
+#   office-5379 log            follow its log
+#
+#   OFFICE_5379_INSTALL     install clone (default ~/agent-office-5379)
+#   AGENT_OFFICE_HOME       office state (default ~/.agent-office-5379)
+#   AGENT_OFFICE_PROJECTS   where floors are cloned (default ~/office-5379/floors)
+#   PORT                    default 4700 (4600 is the Railway tunnel used by office-open)
+set -euo pipefail
+
+INSTALL=${OFFICE_5379_INSTALL:-$HOME/agent-office-5379}
+export AGENT_OFFICE_HOME=${AGENT_OFFICE_HOME:-$HOME/.agent-office-5379}
+export AGENT_OFFICE_PROJECTS=${AGENT_OFFICE_PROJECTS:-$HOME/office-5379/floors}
+export AGENT_OFFICE_N8N=off
+export PORT=${PORT:-4700}
+PIDFILE=$AGENT_OFFICE_HOME/office-5379.pid
+LOG=$AGENT_OFFICE_HOME/office-5379.log
+
+running() { [[ -s $PIDFILE ]] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; }
+
+start() {
+    if running; then echo "office-5379 is already running (pid $(cat "$PIDFILE")) on http://localhost:$PORT"; return; fi
+    [[ $PORT != 4600 ]] || { echo 'office-5379: port 4600 is the Railway tunnel; pick another PORT' >&2; exit 2; }
+    [[ -f $INSTALL/dist/server/server/cli.js ]] || { echo "office-5379: $INSTALL isn't built: run npm ci && npm run build there" >&2; exit 2; }
+    export NVM_DIR="$HOME/.nvm"
+    # shellcheck disable=SC1091
+    [[ -s $NVM_DIR/nvm.sh ]] && source "$NVM_DIR/nvm.sh" >/dev/null && nvm use --silent default >/dev/null
+    export PATH="$HOME/.local/bin:$PATH"
+    mkdir -p "$AGENT_OFFICE_HOME" "$AGENT_OFFICE_PROJECTS"
+    cd "$INSTALL"
+    # Own session, so quit stops the office and every worker process it started.
+    setsid nohup npm start -- --port "$PORT" "$@" >>"$LOG" 2>&1 </dev/null &
+    echo $! >"$PIDFILE"
+    echo "office-5379 starting on http://localhost:$PORT (pid $!, log $LOG)"
+    echo "The sign-in link and password are printed in the log: office-5379 log"
+}
+
+quit() {
+    if ! running; then echo 'office-5379 is not running'; rm -f "$PIDFILE"; return; fi
+    local pid; pid=$(cat "$PIDFILE")
+    kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid"
+    for _ in $(seq 50); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
+    kill -0 "$pid" 2>/dev/null && kill -KILL -- "-$pid" 2>/dev/null
+    rm -f "$PIDFILE"
+    echo 'office-5379 stopped'
+}
+
+cmd=${1:-start}; (($#)) && shift
+case "$cmd" in
+    start|run) start "$@" ;;
+    quit|exit|stop) quit ;;
+    status) if running; then echo "running (pid $(cat "$PIDFILE")) on http://localhost:$PORT, log $LOG"; else echo 'not running'; fi ;;
+    log) exec tail -n 50 -f "$LOG" ;;
+    *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

@@ -21,7 +21,7 @@ cd /path/to/your/project
 pi
 ```
 
-The tested baseline is **Pi 1.4.0**, **pi-claude-bridge 0.9.2**, **pi-subagents 0.83.0**, **pi-omp-theme 1.0.15**, **pi-mcp-adapter 5.2.0**, and **pi-usage-limits 0.1.4**. The profile installer accepts Pi 1.4.0+ and installs these extension pins, merging recorded preferences over existing settings while retaining unrelated keys/packages. It backs up changed config under `~/.config-backups/pi-*`; it does not copy or modify auth/session databases. It honors `PI_CODING_AGENT_DIR` when set. Rerun to restore preferences. This intentionally reapplies the recorded model/theme/trust/authority choices, not just missing defaults.
+The tested baseline is **Pi 1.9.1**, **pi-claude-bridge 0.13.3**, **pi-subagents 0.90.0**, **pi-omp-theme 1.0.26**, **pi-mcp-adapter 7.0.1**, and **pi-usage-limits 0.1.5** (checked on the 5379, 2026-12-11). The profile installer accepts Pi 1.4.0+ and installs these extension pins, merging recorded preferences over existing settings while retaining unrelated keys/packages. It backs up changed config under `~/.config-backups/pi-*`; it does not copy or modify auth/session databases. It honors `PI_CODING_AGENT_DIR` when set. Rerun to restore preferences. This intentionally reapplies the recorded model/theme/trust/authority choices, not just missing defaults.
 
 The local Pi package is loaded **from this checkout**. Keep it in place. After moving it, rerun the installer from its new location and retire the old local package entry with `pi remove /old/path/pi`. A known `new-agent-office/deploy/container/pi` package entry and the previous standalone `extensions/chat-title.ts` widget are retired to avoid duplicate resources; arbitrary custom extensions remain your responsibility.
 
@@ -46,7 +46,7 @@ Current machine: `~/.local/bin/pi` points to `~/.pi/agent/bin/pi`, which selects
 | `extensions/chat-namer.mjs` | Titles an unnamed chat after prompt 1 and refines it after prompt 3. Manual `/name` is respected. Uses Claude Haiku 5.5 at medium effort, falling back to `openai-codex/gpt-6-luna` through Pi if Claude gives no title, with a 30-second timeout per attempt, no tools/MCP/settings/session persistence, at most 60 title characters. Failure leaves the existing name/“Untitled chat”. |
 | `extensions/system-prompts.mjs` | Reads `instructions/*.md` once and adds named `systemPromptOptions.sections` for every provider. Explicitly loaded in children; avoids replacing the bridge's captured prompt. |
 | `instructions/claude-in-pi-considerations.md` | Agent-visible bridge authentication, native delegation, foreground child prompt capture, supervision, prompt compatibility and cache gotchas. |
-| `subagents.json` | Rich inline output; fleet above editor; redundant async widget off; foreground default for applicable single-run calls; fresh child context; eager tool activation; recorded auto authority policy; effectively no child timeout. |
+| `subagents.json` | Rich inline output; fleet above editor; redundant async widget off; background (async) default, as in the office image; read-only reviewer disabled; fresh child context; eager tool activation; recorded auto authority policy; effectively no child timeout. |
 | `extensions/usage.mjs`, `usage-refresh.mjs` | `/usage` fetches Claude and Codex subscription limits without inference; `/usage cached` skips the network. Uses the `pi-usage-limits` cache and Claude Agent SDK from the bridge. |
 | `pi-mcp-adapter` + `~/.config/mcp/mcp.json` | MCP through the adapter rather than Pi's built-in (`-builtin:mcp`). `dotfiles/mcp/mcp.json` records the Blender server. |
 | `settings.json` → `subagents` | Medium child thinking; all built-in roles inherit the session's tools; installer resolves bridge and instruction-loader paths for foreground/background children while leaving ambient UI extensions out. Model normally inherits the parent unless explicitly overridden. |
@@ -68,6 +68,10 @@ playwright-cli --help
 ```
 
 The `playwright-cli` wrapper uses headless Chromium and an isolated profile from `pi/browser.json`; request `--headed` if needed. Browsers only start for browser work and add memory while active. Reuse a project's existing Playwright suite for durable regression tests. The office container instead supplies an image-owned Chromium/cache wrapper and isolated headless launch config; that container-specific wrapper is not a desktop prerequisite.
+
+## Office resources (new-agent-office checkout)
+
+When `~/dev/new-agent-office` (or `OFFICE_REPO`) exists, `scripts/install-pi.sh` also adds the parts of the office image's Pi profile this one lacks: the fry-me questionnaire package (`pi-comms/skills/fry-me`) and the office package `deploy/container/pi`, filtered to `user-session`, `subagent-inspector`, `slice-view` and `slice-skill` plus its double-pass/beam/usb skills. Its flair, chat title, theme and prompt loader duplicate this bundle's and are filtered out. It applies the office's `patch-pi-usage-limits.mjs` (malformed cache-lock recovery, pinned to 0.1.5). The office's pi-subagents patch is pinned to 0.81.0 and office run records, so it is not applied.
 
 ## Agent visibility and subagent operation
 

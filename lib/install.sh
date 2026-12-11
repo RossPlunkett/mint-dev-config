@@ -124,4 +124,9 @@ build_projects() {
     done < <(find "$workspace" -maxdepth 4 -name package-lock.json -not -path '*/node_modules/*' -print | sort)
 
     "$workspace/csoundfreak/builddesktop.sh"
+
+    # Wicked Engine at drift-native's pinned SHA, with the Editor, into ~/workspace/wicked-engine.
+    if [[ -x "$workspace/drift-native/native/scripts/wicked-build.sh" ]]; then
+        WICKED_JOBS="${WICKED_JOBS:-4}" "$workspace/drift-native/native/scripts/wicked-build.sh" --editor
+    fi
 }

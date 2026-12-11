@@ -36,7 +36,7 @@ assert json.loads((agent / 'extensions/subagent/config.json').read_text())['tool
 assert json.loads((agent / 'claude-bridge.json').read_text())['askClaude']['enabled'] is False
 assert (agent / 'auth.json').read_text() == '{"credential":"test-only-sentinel"}\n'
 calls = (home / 'pi-calls').read_text().splitlines()
-assert calls == ['install npm:pi-claude-bridge@0.9.2', 'install npm:pi-subagents@0.83.0', 'install npm:@nguyenquangthai/pi-omp-theme@1.0.15', 'install npm:pi-mcp-adapter@5.2.0', 'install npm:pi-usage-limits@0.1.4', f'install {sys.argv[1]}/pi']
+assert calls == ['install npm:pi-claude-bridge@0.13.3', 'install npm:pi-subagents@0.90.0', 'install npm:@nguyenquangthai/pi-omp-theme@1.0.26', 'install npm:pi-mcp-adapter@7.0.1', 'install npm:pi-usage-limits@0.1.5', f'install {sys.argv[1]}/pi']
 PY
 before="$(find "$HOME/.config-backups" -type f | sort)"
 "$ROOT/scripts/install-pi.sh" >/dev/null

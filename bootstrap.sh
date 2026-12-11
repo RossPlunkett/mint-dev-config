@@ -76,7 +76,7 @@ EOF
 
 if ((WITH_PROJECTS)); then
     printf '%s\n' '  - npm ci for every locked Node project'
-    ((SKIP_BUILD)) || printf '%s\n' '  - csoundfreak/builddesktop.sh initial JUCE build'
+    ((SKIP_BUILD)) || printf '%s\n' '  - csoundfreak/builddesktop.sh initial JUCE build' '  - Wicked Engine + Editor (Release) at drift-native'\''s pin'
 fi
 
 if ((DRY_RUN)); then

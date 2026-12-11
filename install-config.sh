@@ -51,6 +51,7 @@ link_file "$ROOT/dotfiles/local-bin/chrome-clean" "$HOME/.local/bin/chrome-clean
 link_file "$ROOT/dotfiles/local-bin/chrome-clean-link" "$HOME/.local/bin/chrome-clean-link"
 link_file "$ROOT/dotfiles/local-bin/o" "$HOME/.local/bin/o"
 link_file "$ROOT/dotfiles/local-bin/office-open" "$HOME/.local/bin/office-open"
+link_file "$ROOT/dotfiles/local-bin/office-5379" "$HOME/.local/bin/office-5379"
 link_file "$ROOT/dotfiles/local-bin/playwright" "$HOME/.local/bin/playwright"
 link_file "$ROOT/dotfiles/local-bin/playwright-cli" "$HOME/.local/bin/playwright-cli"
 link_file "$ROOT/dotfiles/mcp/mcp.json" "$HOME/.config/mcp/mcp.json"
