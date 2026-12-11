@@ -130,7 +130,7 @@ cmd_update() {
   git -C "$INSTALL" pull --ff-only origin "$BRANCH"
   say "==> Rebuilding"
   (cd "$INSTALL" && npm ci --no-audit --no-fund && npm run build)
-  install_tools
+  install_tools || say "worker tools not complete (they need sudo): run agent-office install in a terminal"
   say "updated to $(git -C "$INSTALL" log -1 --format='%h %s')"
   if ((was_running)); then cmd_start; else say "the office was not running; start it with agent-office start"; fi
 }
