@@ -2,36 +2,87 @@
 # The 5379's local Agent Office (new-agent-office), without n8n, run like scripts/x230-office.sh:
 # from its own install clone on origin/main, never the ~/dev/new-agent-office development checkout.
 #
-#   office-5379 start | run    start it in the background (opens the browser, signed in)
-#   office-5379 quit  | exit   stop it and everything it started
-#   office-5379 status         is it running, where, and its log
-#   office-5379 log            follow its log
+#   office-5379 install       clone origin/main into the install clone and build it (npm ci)
+#   office-5379 update        stop it if running, fast-forward the install clone to origin/main,
+#                             build it again, and start it again if it was running
+#   office-5379 start | run   start it in the background (opens the browser, signed in)
+#   office-5379 quit | exit | stop   stop it and everything it started
+#   office-5379 status        is it running, where, and its log
+#   office-5379 log           follow its log
+#   office-5379 password      set the sign-in password (typed twice, not echoed, at least 8 characters);
+#                             kept in $AGENT_OFFICE_HOME/password, mode 600, and used by every start
 #
 #   OFFICE_5379_INSTALL     install clone (default ~/agent-office-5379)
+#   OFFICE_5379_REPO        repository to clone (default RossPlunkett/new-agent-office on GitHub)
 #   AGENT_OFFICE_HOME       office state (default ~/.agent-office-5379)
 #   AGENT_OFFICE_PROJECTS   where floors are cloned (default ~/office-5379/floors)
-#   PORT                    default 4700 (4600 is the Railway tunnel used by office-open)
+#   PORT                    default 4900 (4700 is the x230, 4800 raspberrypi, 4600 the Railway tunnel)
 set -euo pipefail
 
 INSTALL=${OFFICE_5379_INSTALL:-$HOME/agent-office-5379}
+REPO=${OFFICE_5379_REPO:-https://github.com/RossPlunkett/new-agent-office.git}
 export AGENT_OFFICE_HOME=${AGENT_OFFICE_HOME:-$HOME/.agent-office-5379}
 export AGENT_OFFICE_PROJECTS=${AGENT_OFFICE_PROJECTS:-$HOME/office-5379/floors}
 export AGENT_OFFICE_N8N=off
-export PORT=${PORT:-4700}
+export PORT=${PORT:-4900}
 PIDFILE=$AGENT_OFFICE_HOME/office-5379.pid
 LOG=$AGENT_OFFICE_HOME/office-5379.log
+PASSFILE=$AGENT_OFFICE_HOME/password
 
 running() { [[ -s $PIDFILE ]] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; }
 
-start() {
-    if running; then echo "office-5379 is already running (pid $(cat "$PIDFILE")) on http://localhost:$PORT"; return; fi
-    [[ $PORT != 4600 ]] || { echo 'office-5379: port 4600 is the Railway tunnel; pick another PORT' >&2; exit 2; }
-    [[ -f $INSTALL/dist/server/server/cli.js ]] || { echo "office-5379: $INSTALL isn't built: run npm ci && npm run build there" >&2; exit 2; }
+# Node 22 from NVM, the same as the rest of this workstation.
+use_node() {
     export NVM_DIR="$HOME/.nvm"
     # shellcheck disable=SC1091
     [[ -s $NVM_DIR/nvm.sh ]] && source "$NVM_DIR/nvm.sh" >/dev/null && nvm use --silent default >/dev/null
     export PATH="$HOME/.local/bin:$PATH"
+}
+
+install() {
+    [[ ! -e $INSTALL/.git ]] || { echo "office-5379: already installed at $INSTALL: office-5379 update" >&2; exit 2; }
+    [[ ! -e $INSTALL ]] || { echo "office-5379: $INSTALL exists but is not a clone: move it away first" >&2; exit 2; }
+    use_node
+    echo "office-5379: cloning $REPO into $INSTALL"
+    git clone --branch main "$REPO" "$INSTALL"
+    build
+    echo "office-5379 installed at $INSTALL: office-5379 start"
+}
+
+# npm ci runs the build too (prepare); the check is that the server entry point exists afterwards.
+build() {
+    use_node
+    cd "$INSTALL"
+    npm ci
+    [[ -f $INSTALL/dist/server/server/cli.js ]] || { echo "office-5379: the build did not produce dist/server/server/cli.js" >&2; exit 1; }
+}
+
+update() {
+    [[ -e $INSTALL/.git ]] || { echo "office-5379: not installed at $INSTALL: office-5379 install" >&2; exit 2; }
+    use_node
+    cd "$INSTALL"
+    [[ -z $(git status --porcelain) ]] || { echo "office-5379: $INSTALL has local changes; it is an install clone, so commit or clean them first" >&2; exit 2; }
+    local was_running=0
+    running && was_running=1
+    (( was_running )) && quit
+    echo "office-5379: updating $INSTALL to origin/main"
+    git fetch origin main
+    git merge --ff-only origin/main
+    git log --oneline -1
+    build
+    echo "office-5379 updated"
+    (( was_running )) && start
+    return 0
+}
+
+start() {
+    if running; then echo "office-5379 is already running (pid $(cat "$PIDFILE")) on http://localhost:$PORT"; return; fi
+    [[ $PORT != 4600 ]] || { echo 'office-5379: port 4600 is the Railway tunnel; pick another PORT' >&2; exit 2; }
+    [[ -f $INSTALL/dist/server/server/cli.js ]] || { echo "office-5379: $INSTALL isn't built: office-5379 install or update" >&2; exit 2; }
+    use_node
     mkdir -p "$AGENT_OFFICE_HOME" "$AGENT_OFFICE_PROJECTS"
+    # The chosen password (office-5379 password). Without it the office generates one, shown once in the log.
+    if [[ -s $PASSFILE ]]; then export AGENT_OFFICE_PASSWORD; AGENT_OFFICE_PASSWORD=$(cat "$PASSFILE"); fi
     cd "$INSTALL"
     # Own session, so quit stops the office and every worker process it started.
     setsid nohup npm start -- --port "$PORT" "$@" >>"$LOG" 2>&1 </dev/null &
@@ -50,11 +101,26 @@ quit() {
     echo 'office-5379 stopped'
 }
 
+password() {
+    local first second
+    read -r -s -p "new office password (8+ characters): " first; echo
+    read -r -s -p "again: " second; echo
+    [[ $first == "$second" ]] || { echo "office-5379: the two entries differ; nothing changed" >&2; exit 2; }
+    (( ${#first} >= 8 )) || { echo "office-5379: at least 8 characters; nothing changed" >&2; exit 2; }
+    mkdir -p "$AGENT_OFFICE_HOME"
+    (umask 077; printf '%s' "$first" >"$PASSFILE")
+    echo "office-5379: password saved in $PASSFILE"
+    if running; then quit; start; echo "office-5379 restarted with the new password"; fi
+}
+
 cmd=${1:-start}; (($#)) && shift
 case "$cmd" in
+    install) install ;;
+    update) update ;;
+    password) password ;;
     start|run) start "$@" ;;
     quit|exit|stop) quit ;;
     status) if running; then echo "running (pid $(cat "$PIDFILE")) on http://localhost:$PORT, log $LOG"; else echo 'not running'; fi ;;
     log) exec tail -n 50 -f "$LOG" ;;
-    *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
