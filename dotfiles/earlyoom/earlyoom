@@ -1,0 +1,9 @@
+# /etc/default/earlyoom, installed by mint-dev-config's scripts/install-earlyoom.sh.
+# earlyoom.service runs `/usr/bin/earlyoom $EARLYOOM_ARGS`: systemd splits the value on
+# whitespace and passes quote characters through literally, so the regexes stay unquoted.
+#   -m 8 / -s 10  SIGTERM when available RAM <= 8% and free swap <= 10% (SIGKILL at half),
+#                 before the machine thrashes. On the X230 the kernel OOM killer came too late.
+#   --prefer      browser tabs, Playwright/benchmark Chrome and node helpers go first;
+#   --avoid       Pi agents, the office, the desktop and sshd are spared.
+# Both regexes match the process name (comm, at most 15 characters).
+EARLYOOM_ARGS="-m 8 -s 10 --prefer (chrome|chromium|node) --avoid (pi|agent-office|Xorg|gnome-shell|sshd)"

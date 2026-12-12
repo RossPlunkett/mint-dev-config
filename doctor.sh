@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -u
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 failures=0
 check_command() {
@@ -64,6 +65,14 @@ else
     failures=$((failures + 1))
 fi
 check_command pw-jack
+
+# Early OOM killer (scripts/install-earlyoom.sh).
+if systemctl is-active --quiet earlyoom.service && cmp -s "$ROOT/dotfiles/earlyoom/earlyoom" /etc/default/earlyoom; then
+    printf 'ok   earlyoom running with the recorded settings\n'
+else
+    printf 'MISS earlyoom running with dotfiles/earlyoom/earlyoom (scripts/install-earlyoom.sh)\n'
+    failures=$((failures + 1))
+fi
 
 if ((failures)); then
     printf '\nDoctor found %d missing command(s).\n' "$failures" >&2

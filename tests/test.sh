@@ -96,6 +96,20 @@ cmdline="$(GRUB_CMDLINE_LINUX_DEFAULT='quiet splash threadirqs' sh -c '. "$1"; p
 [[ "$cmdline" == 'quiet splash threadirqs preempt=full' ]] || fail "GRUB drop-in produced: $cmdline"
 pass 'audio script applies and undoes the low-latency layers'
 
+# The earlyoom script must install the recorded settings, restart the service, and undo it.
+calls="$work/earlyoom-calls"
+printf '#!/usr/bin/env bash\nprintf "sudo %%s\\n" "$*" >>"%s"\n[[ "$1" == cmp ]] && exit 1\n[[ "$1" == test ]] && exit 0\nexit 0\n' "$calls" >"$stubs/sudo"
+chmod +x "$stubs/sudo"
+PATH="$stubs:$PATH" "$ROOT/scripts/install-earlyoom.sh" >/dev/null
+grep -q "sudo install -D -m 0644 $ROOT/dotfiles/earlyoom/earlyoom /etc/default/earlyoom" "$calls" || fail 'earlyoom settings not installed'
+grep -q 'sudo systemctl restart earlyoom.service' "$calls" || fail 'earlyoom not restarted'
+PATH="$stubs:$PATH" "$ROOT/scripts/install-earlyoom.sh" --disable >/dev/null
+grep -q 'sudo systemctl disable --now earlyoom.service' "$calls" || fail 'earlyoom not disabled'
+args="$(sh -c '. "$1"; printf %s "$EARLYOOM_ARGS"' _ "$ROOT/dotfiles/earlyoom/earlyoom")"
+[[ "$args" == "-m 8 -s 10 --prefer (chrome|chromium|node) --avoid (pi|agent-office|Xorg|gnome-shell|sshd)" ]] || fail "earlyoom args: $args"
+[[ "$args" != *"'"* && "$args" != *'"'* ]] || fail 'earlyoom args carry quotes systemd would pass literally'
+pass 'earlyoom script installs the recorded settings and undoes them'
+
 before="$(find "$home/.config-backups" -type f -o -type l | sort)"
 HOME="$home" "$ROOT/install-config.sh" --no-dconf >/dev/null
 after="$(find "$home/.config-backups" -type f -o -type l | sort)"

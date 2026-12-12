@@ -99,6 +99,10 @@ Log out to get realtime priority and reboot for the kernel options. `./doctor.sh
 
 The host itself, `npm run native-audio:host` in csoundfreak, runs under `pw-jack` with a 128-sample quantum at 48 kHz (2.7 ms) and selects JACK on its first run. Set `ROF_JACK_PERIOD=256` if audio drops out. The rest of the desktop keeps PipeWire's default 1024-sample quantum. On felixpad (ThinkPad X230) the Release host held 128 with no xruns after startup.
 
+## Early OOM killer
+
+Bootstrap runs `scripts/install-earlyoom.sh`, which installs `earlyoom`, writes `dotfiles/earlyoom/earlyoom` to `/etc/default/earlyoom` (backing up the package's file once) and restarts the service. It sends SIGTERM to the biggest process when available RAM is at or below 8% and free swap at or below 10% (SIGKILL at half that), preferring `chrome|chromium|node` and avoiding `pi|agent-office|Xorg|gnome-shell|sshd`. On the 8 GB X230 the kernel's own OOM killer only fired after the desktop had frozen, during browser benchmarks and agent runs. The regexes stay unquoted because systemd passes quote characters through literally. `./doctor.sh` checks it; `./scripts/install-earlyoom.sh --disable` stops it and restores the backup.
+
 ## Per-machine Blender graphics
 
 Blender 5.2 requires newer graphics than Intel HD Graphics 4000 provides: that GPU reports OpenGL 4.2, below the [current Blender requirements](https://www.blender.org/download/requirements/). On felixpad, the default render crashed; Mesa software OpenGL successfully rendered the same scene. Software graphics retain Blender 5.2 compatibility but use CPU resources and can be substantially slower.

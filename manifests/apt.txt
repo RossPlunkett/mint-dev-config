@@ -17,6 +17,7 @@ libnotify-bin
 network-manager-gnome
 pulseaudio-utils
 dconf-cli
+earlyoom
 
 # bspwm rice session (see dotfiles/rice); picom itself is built from source
 bspwm
