@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The 5379's local Agent Office (new-agent-office), without n8n, run like scripts/x230-office.sh:
-# from its own install clone on origin/main, never the ~/dev/new-agent-office development checkout.
+# from its own install clone on origin/dev, never the ~/dev/new-agent-office development checkout.
 #
-#   office-5379 install       clone origin/main into the install clone and build it (npm ci)
-#   office-5379 update        stop it if running, fast-forward the install clone to origin/main,
+#   office-5379 install       clone origin/dev into the install clone and build it (npm ci)
+#   office-5379 update        stop it if running, fast-forward the install clone to origin/dev,
 #                             build it again, and start it again if it was running
 #   office-5379 start | run   start it in the background (opens the browser, signed in)
 #   office-5379 quit | exit | stop   stop it and everything it started
@@ -44,7 +44,7 @@ install() {
     [[ ! -e $INSTALL ]] || { echo "office-5379: $INSTALL exists but is not a clone: move it away first" >&2; exit 2; }
     use_node
     echo "office-5379: cloning $REPO into $INSTALL"
-    git clone --branch main "$REPO" "$INSTALL"
+    git clone --branch dev "$REPO" "$INSTALL"
     build
     echo "office-5379 installed at $INSTALL: office-5379 start"
 }
@@ -65,9 +65,15 @@ update() {
     local was_running=0
     running && was_running=1
     (( was_running )) && quit
-    echo "office-5379: updating $INSTALL to origin/main"
-    git fetch origin main
-    git merge --ff-only origin/main
+    echo "office-5379: updating $INSTALL to origin/dev"
+    git fetch origin dev
+    # An older clone on main moves to dev, forward only.
+    if [[ $(git branch --show-current) != dev ]]; then
+        git merge-base --is-ancestor HEAD origin/dev || { echo "office-5379: $INSTALL has commits origin/dev lacks; update only moves forward" >&2; exit 2; }
+        git checkout -B dev origin/dev
+        git branch --set-upstream-to origin/dev dev
+    fi
+    git merge --ff-only origin/dev
     git log --oneline -1
     build
     echo "office-5379 updated"
