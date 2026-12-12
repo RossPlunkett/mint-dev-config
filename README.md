@@ -75,7 +75,7 @@ Automatic locking remains enabled, and the screen turns off after 25 minutes idl
 
 ## bspwm rice session
 
-A third login session, **bspwm**, sits beside Cinnamon and i3 without touching either: a transparent, blurred, animated tiling desktop with 22 switchable rices taken from Omarchy's themes (Osaka Jade is the default). Choose it at the login screen.
+A third login session, **bspwm**, sits beside Cinnamon and i3 without touching either: an animated tiling desktop with transparent, blurred terminals and opaque, unblurred ordinary apps; it has 22 switchable rices taken from Omarchy's themes (Osaka Jade is the default). Choose it at the login screen.
 
 - `dotfiles/bspwm/bspwmrc` starts the session; `dotfiles/rice/` holds the keybindings (`sxhkdrc`, i3's keys plus the ones below), the `rice-*` scripts, templates for kitty, polybar, rofi, picom and dunst, and one `theme.env` per rice.
 - **Rices:** `Super+T` picks one with previews, `Super+Shift+T` steps to the next, or click the rice name on the bar. Kitty, the bar, borders, gaps, launcher, notifications and running Neovim restyle in place.
