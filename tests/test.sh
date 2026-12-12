@@ -55,7 +55,7 @@ for env in "$ROOT"/dotfiles/rice/themes/*/theme.env; do
         HOME="$home" "$home/.config/rice/bin/rice-theme" --render || fail "rice $theme does not render"
         ! grep -q '\${RICE_' "$home/.config/rice/current/picom.conf" "$home/.config/rice/current/kitty/kitty.conf" "$home/.config/rice/current/kitty/colors.conf" || fail "rice $theme leaves placeholders"
         ! grep -Eq '[{;] opacity = 0\.' "$home/.config/rice/current/picom.conf" || fail "rice $theme makes windows translucent"
-        grep -Fq "window_type = 'normal' && !(class_g ~= '(?i)kitty|" "$home/.config/rice/current/picom.conf" || fail "rice $theme blurs behind ordinary apps"
+        grep -Fq "{ match = \"window_type = 'normal' && !(class_g ~= '(?i)kitty|terminal|alacritty|wezterm|xterm|urxvt|konsole|tilix|foot')\"; blur-background = false; }" "$home/.config/rice/current/picom.conf" || fail "rice $theme blurs behind ordinary apps"
     fi
 done
 while IFS=$'\t' read -r theme _; do
