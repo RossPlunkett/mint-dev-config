@@ -2,7 +2,7 @@
 # Agent Office on this machine, from the command line (registered in install-config.sh, so ~/.local/bin/agent-office).
 #
 #   agent-office install          clone the office into its install directory, build it, install the worker tools
-#   agent-office update           fast-forward the install to origin's branch, rebuild, restart it if it was running
+#   agent-office update           fast-forward the install to origin's branch (dev), rebuild, restart it if it was running
 #   agent-office start | run      start the office in the background on this machine's port
 #   agent-office stop | exit | quit   stop the office and its agents (saved work is kept)
 #   agent-office status           whether it runs, where, and its install
@@ -35,7 +35,7 @@ case "$MACHINE" in
     PORT=4700
     HOST=0.0.0.0
     INSTALL="$HOME/agent-office-x230"
-    BRANCH=main
+    BRANCH=dev
     OFFICE_HOME="$HOME/.agent-office-x230"
     PROJECTS="$HOME/office-x230/floors"
     # This machine runs no n8n: the office never checks for it, and every start uses the built-in path.
@@ -47,7 +47,7 @@ esac
 # Overrides for tests and unusual installs (the defaults above stay the machine's).
 INSTALL="${AGENT_OFFICE_INSTALL_DIR:-${INSTALL:-}}"
 REPO="${AGENT_OFFICE_REPO:-https://github.com/RossPlunkett/new-agent-office.git}"
-BRANCH="${AGENT_OFFICE_BRANCH:-${BRANCH:-main}}"
+BRANCH="${AGENT_OFFICE_BRANCH:-${BRANCH:-dev}}"
 DEV_CHECKOUT="$HOME/dev/new-agent-office"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/agent-office"
 LOG="$STATE/office.log"
@@ -127,7 +127,15 @@ cmd_update() {
   # Stopped before anything under the clone changes: the running office loads its code and modules from it.
   if ((was_running)); then cmd_stop; fi
   say "==> Fetching $BRANCH"
-  git -C "$INSTALL" pull --ff-only origin "$BRANCH"
+  git -C "$INSTALL" fetch origin "$BRANCH"
+  # A clone on another branch (an older install on main) moves to this one; it must only move forward.
+  if [[ "$(git -C "$INSTALL" branch --show-current)" != "$BRANCH" ]]; then
+    git -C "$INSTALL" merge-base --is-ancestor HEAD FETCH_HEAD \
+      || die "$INSTALL has commits that origin/$BRANCH lacks; update only moves forward"
+    git -C "$INSTALL" checkout -B "$BRANCH" FETCH_HEAD
+    git -C "$INSTALL" branch --set-upstream-to "origin/$BRANCH" "$BRANCH" 2>/dev/null || true
+  fi
+  git -C "$INSTALL" merge --ff-only FETCH_HEAD
   say "==> Rebuilding"
   (cd "$INSTALL" && npm ci --no-audit --no-fund && npm run build)
   install_tools || say "worker tools not complete (they need sudo): run agent-office install in a terminal"
