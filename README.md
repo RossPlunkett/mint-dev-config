@@ -101,7 +101,7 @@ The host itself, `npm run native-audio:host` in csoundfreak, runs under `pw-jack
 
 ## Early OOM killer
 
-Bootstrap runs `scripts/install-earlyoom.sh`, which installs `earlyoom`, writes `dotfiles/earlyoom/earlyoom` to `/etc/default/earlyoom` (backing up the package's file once) and restarts the service. It sends SIGTERM to the biggest process when available RAM is at or below 8% and free swap at or below 10% (SIGKILL at half that), preferring `chrome|chromium|node` and avoiding `pi|agent-office|Xorg|gnome-shell|sshd`. On the 8 GB X230 the kernel's own OOM killer only fired after the desktop had frozen, during browser benchmarks and agent runs. The regexes stay unquoted because systemd passes quote characters through literally. `./doctor.sh` checks it; `./scripts/install-earlyoom.sh --disable` stops it and restores the backup.
+Bootstrap runs `scripts/install-earlyoom.sh`, which installs `earlyoom`, writes `dotfiles/earlyoom/earlyoom` to `/etc/default/earlyoom` (backing up the package's file once) and restarts the service. It sends SIGTERM to the biggest process when available RAM is at or below 8% and free swap at or below 10% (SIGKILL at half that), preferring Chrome and avoiding Pi, Claude, the office's terminals, the desktop, sshd and the container and network daemons (see the file's comments). `node` is in neither list because the office server is also named `node`. On the 8 GB X230 the kernel's own OOM killer only fired after the desktop had frozen, during browser benchmarks and agent runs. The regexes stay unquoted because systemd passes quote characters through literally. `./doctor.sh` checks it; `./scripts/install-earlyoom.sh --disable` stops it and restores the backup.
 
 ## Per-machine Blender graphics
 

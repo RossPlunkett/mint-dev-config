@@ -106,7 +106,7 @@ grep -q 'sudo systemctl restart earlyoom.service' "$calls" || fail 'earlyoom not
 PATH="$stubs:$PATH" "$ROOT/scripts/install-earlyoom.sh" --disable >/dev/null
 grep -q 'sudo systemctl disable --now earlyoom.service' "$calls" || fail 'earlyoom not disabled'
 args="$(sh -c '. "$1"; printf %s "$EARLYOOM_ARGS"' _ "$ROOT/dotfiles/earlyoom/earlyoom")"
-[[ "$args" == "-m 8 -s 10 --prefer (chrome|chromium|node) --avoid (pi|agent-office|Xorg|gnome-shell|sshd)" ]] || fail "earlyoom args: $args"
+[[ "$args" == "-r 3600 -m 8 -s 10 --prefer (^|/)(chrome|chromium|chrome_crashpad)$ --avoid (^|/)(init|systemd|Xorg|X|sshd|pi|claude|agent-office|agent-office-pt|new-agent-office|gnome-shell|cinnamon|i3|kitty|dockerd|containerd|tailscaled)$" ]] || fail "earlyoom args: $args"
 [[ "$args" != *"'"* && "$args" != *'"'* ]] || fail 'earlyoom args carry quotes systemd would pass literally'
 pass 'earlyoom script installs the recorded settings and undoes them'
 

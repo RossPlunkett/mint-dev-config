@@ -1,9 +1,13 @@
 # /etc/default/earlyoom, installed by mint-dev-config's scripts/install-earlyoom.sh.
 # earlyoom.service runs `/usr/bin/earlyoom $EARLYOOM_ARGS`: systemd splits the value on
 # whitespace and passes quote characters through literally, so the regexes stay unquoted.
+#   -r 3600       hourly memory report in the journal (the package default).
 #   -m 8 / -s 10  SIGTERM when available RAM <= 8% and free swap <= 10% (SIGKILL at half),
 #                 before the machine thrashes. On the X230 the kernel OOM killer came too late.
-#   --prefer      browser tabs, Playwright/benchmark Chrome and node helpers go first;
-#   --avoid       Pi agents, the office, the desktop and sshd are spared.
-# Both regexes match the process name (comm, at most 15 characters).
-EARLYOOM_ARGS="-m 8 -s 10 --prefer (chrome|chromium|node) --avoid (pi|agent-office|Xorg|gnome-shell|sshd)"
+#   --prefer      Chrome (tabs, Playwright and benchmark browsers) goes first.
+#   --avoid       Pi agents, Claude turns, the office's terminals, the desktop, sshd and the
+#                 container/network daemons are spared.
+# Both regexes match the whole process name (comm, at most 15 characters), hence the anchors.
+# `node` is deliberately in neither list: the office server's comm is `node` too, so
+# preferring node would make the server the first victim.
+EARLYOOM_ARGS="-r 3600 -m 8 -s 10 --prefer (^|/)(chrome|chromium|chrome_crashpad)$ --avoid (^|/)(init|systemd|Xorg|X|sshd|pi|claude|agent-office|agent-office-pt|new-agent-office|gnome-shell|cinnamon|i3|kitty|dockerd|containerd|tailscaled)$"
