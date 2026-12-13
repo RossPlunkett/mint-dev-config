@@ -40,7 +40,7 @@ case "$MACHINE" in
     PROJECTS="$HOME/office-x230/floors"
     # This machine runs no n8n: the office never checks for it, and every start uses the built-in path.
     EXTRA_ENV=(AGENT_OFFICE_MACHINE=x230 AGENT_OFFICE_N8N=off)
-    EXTRA_ARGS=(--max-workers 1 --no-open)
+    EXTRA_ARGS=(--max-workers 2 --no-open)
     ;;
   *) ;; # no profile: help still works; every other command says so and stops
 esac
