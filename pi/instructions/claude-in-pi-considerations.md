@@ -28,4 +28,4 @@ Abort, compaction, tree navigation, errors, and reopening a session can rebuild 
 
 ## OpenAI models
 
-On every machine, OpenAI models run through the ChatGPT login: `openai-codex/<model>`. Never pick or pass an `openai/<model>`.
+Default to ChatGPT subscription models under `openai-codex/`. When the operator explicitly authorizes API-credit use on the current machine, API-backed models under `openai/` are permitted there, including as an authorized rate-limit fallback. This approval does not apply to other machines. Discover exact provider/model IDs before selection; keep the requested model and effort when available, and report unavailable models rather than silently substituting. Credentials stay outside repositories and transcripts. Supplying an API key alone does not change the selected model or billing route.
