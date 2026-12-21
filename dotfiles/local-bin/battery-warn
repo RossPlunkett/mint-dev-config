@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# battery-warn: one check of the laptop battery, run every minute by battery-warn.timer.
+# While discharging it raises a critical (sticky) notification once at 15 %, 10 % and 5 %,
+# and every run (about once a minute) at or below 5 %, so the machine never powers off silently.
+# BATTERY_DIR and BATTERY_STATE override the sysfs folder and state file (tests).
+set -u
+bat_dir=${BATTERY_DIR:-}
+if [[ -z $bat_dir ]]; then
+    for d in /sys/class/power_supply/BAT*; do [[ -r $d/capacity ]] && { bat_dir=$d; break; }; done
+fi
+[[ -n $bat_dir && -r $bat_dir/capacity ]] || exit 0
+level=$(<"$bat_dir/capacity")
+status=$(<"$bat_dir/status")
+state=${BATTERY_STATE:-${XDG_RUNTIME_DIR:-/tmp}/battery-warn.last}
+last=$(cat "$state" 2>/dev/null || echo 100)
+
+if [[ $status != Discharging ]]; then
+    echo 100 >"$state"   # charging or full: re-arm every threshold
+    exit 0
+fi
+
+warn() {
+    notify-send -u critical -a battery -i battery-caution "$1" "$2" || true
+    command -v paplay >/dev/null && paplay /usr/share/sounds/freedesktop/stereo/dialog-warning.oga 2>/dev/null &
+}
+
+if (( level <= 5 )); then
+    warn "Battery ${level}% — plug in NOW" "The laptop will power off without further warning."
+    echo "$level" >"$state"
+elif (( level <= 10 && last > 10 )); then
+    warn "Battery ${level}%" "Plug in soon: about 10% left."
+    echo "$level" >"$state"
+elif (( level <= 15 && last > 15 )); then
+    warn "Battery ${level}%" "Battery is low. Plug in the charger."
+    echo "$level" >"$state"
+fi
+exit 0

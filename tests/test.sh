@@ -80,6 +80,23 @@ HOME="$work/always-on" PATH="$stubs:$PATH" "$ROOT/scripts/install-always-on.sh" 
 grep -q 'reset org.cinnamon.settings-daemon.plugins.power sleep-inactive-ac-type' "$calls" || fail 'Cinnamon sleep not restored'
 pass 'always-on script applies and undoes all three layers'
 
+# Battery warnings: thresholds fire once each while discharging, re-arm on charge; installer enables the timer.
+bat="$work/bat" bstate="$work/bat-state" nlog="$work/notify-calls"
+mkdir -p "$bat" "$stubs"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"%s"\n' "$nlog" >"$stubs/notify-send"; chmod +x "$stubs/notify-send"
+check() { echo "$1" >"$bat/capacity"; echo "$2" >"$bat/status"; BATTERY_DIR="$bat" BATTERY_STATE="$bstate" PATH="$stubs:$PATH" "$ROOT/dotfiles/local-bin/battery-warn"; }
+rm -f "$nlog"; check 40 Discharging; [[ ! -s "$nlog" ]] || fail 'battery-warn warned at 40%'
+check 15 Discharging; check 14 Discharging; [[ $(grep -c 'Battery' "$nlog") == 1 ]] || fail 'battery-warn 15% not exactly once'
+check 10 Discharging; [[ $(grep -c 'Battery' "$nlog") == 2 ]] || fail 'battery-warn 10% missing'
+check 5 Discharging; check 4 Discharging; [[ $(grep -c 'NOW' "$nlog") == 2 ]] || fail 'battery-warn does not repeat at 5%'
+check 12 Charging; check 14 Discharging; [[ $(grep -c 'Battery' "$nlog") == 5 ]] || fail 'battery-warn not re-armed after charging'
+HOME="$work/always-on" PATH="$stubs:$PATH" "$ROOT/scripts/install-battery-warn.sh" >/dev/null
+cmp "$ROOT/dotfiles/systemd/battery-warn.timer" "$work/always-on/.config/systemd/user/battery-warn.timer" || fail 'battery-warn timer not installed'
+grep -q 'enable --now battery-warn.timer' "$calls" || fail 'battery-warn timer not enabled'
+HOME="$work/always-on" PATH="$stubs:$PATH" "$ROOT/scripts/install-battery-warn.sh" --disable >/dev/null
+[[ ! -e "$work/always-on/.config/systemd/user/battery-warn.timer" ]] || fail 'battery-warn timer not removed'
+pass 'battery-warn thresholds, re-arm and installer'
+
 # The audio script must touch only the group, GRUB drop-in and governor unit, and undo them.
 calls="$work/audio-calls"
 for tool in sudo; do
