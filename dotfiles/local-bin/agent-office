@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Agent Office on this machine, from the command line (registered in install-config.sh, so ~/.local/bin/agent-office).
 #
-#   agent-office install          clone the office into its install directory, build it, install the worker tools
+#   agent-office install          clone the office into its install directory, build it, put office-tasks on PATH,
+#                                 install the worker tools
 #   agent-office update           fast-forward the install to origin's branch (dev), rebuild, restart it if it was running
 #   agent-office start | run      start the office in the background on this machine's port
 #   agent-office stop | exit | quit   stop the office and its agents (saved work is kept)
@@ -105,6 +106,13 @@ install_tools() {
   bash -c '. "$1/deploy/worker-tools.sh"; install_worker_tools "$1" "$(dpkg --print-architecture)"' _ "$INSTALL"
 }
 
+install_cli() {
+  # office-tasks on PATH (~/.local/bin), pointing at this install, so sessions outside the office reach its cards even
+  # while it's stopped. Only an install that has install-cli (an older one would start an office instead); never fatal.
+  [[ -f "$INSTALL/dist/server/server/install-cli.js" ]] || { say "this install has no install-cli yet: office-tasks not put on PATH"; return 0; }
+  (cd "$INSTALL" && node bin/agent-office.js install-cli) || say "office-tasks wasn't put on PATH (see above); the office is fine"
+}
+
 cmd_install() {
   need_machine
   [[ -z "$(office_pids)" ]] || die "the office is running: agent-office stop first, then install (it rebuilds the clone it runs from)"
@@ -114,6 +122,7 @@ cmd_install() {
   fi
   say "==> Building the office in $INSTALL"
   (cd "$INSTALL" && npm ci --no-audit --no-fund && npm run build)
+  install_cli
   install_tools
   say "installed. Start it with: agent-office start"
 }
@@ -138,6 +147,7 @@ cmd_update() {
   git -C "$INSTALL" merge --ff-only FETCH_HEAD
   say "==> Rebuilding"
   (cd "$INSTALL" && npm ci --no-audit --no-fund && npm run build)
+  install_cli
   install_tools || say "worker tools not complete (they need sudo): run agent-office install in a terminal"
   say "updated to $(git -C "$INSTALL" log -1 --format='%h %s')"
   if ((was_running)); then cmd_start; else say "the office was not running; start it with agent-office start"; fi
@@ -155,7 +165,8 @@ cmd_start() {
     exec 9>"$STATE/lock"
     flock -w 10 9 || die "another agent-office command is busy"
     cd "$INSTALL"
-    env "${EXTRA_ENV[@]}" AGENT_OFFICE_HOME="$OFFICE_HOME" AGENT_OFFICE_PROJECTS="$PROJECTS" PORT="$PORT" \
+    # AGENT_OFFICE_INSTALLED: an installed office, which records its home in ~/.config/agent-office/dir for office-tasks.
+    env "${EXTRA_ENV[@]}" AGENT_OFFICE_INSTALLED=1 AGENT_OFFICE_HOME="$OFFICE_HOME" AGENT_OFFICE_PROJECTS="$PROJECTS" PORT="$PORT" \
       setsid nohup npm start -- --port "$PORT" --host "$HOST" "${EXTRA_ARGS[@]}" >>"$LOG" 2>&1 </dev/null 9>&- &
   )
   for ((i = 0; i < 90; i++)); do
