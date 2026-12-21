@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # The 5379's local Agent Office (new-agent-office), without n8n, run like scripts/x230-office.sh:
-# from its own install clone on origin/main, never the ~/dev/new-agent-office development checkout.
+# from its own install clone on origin/$OFFICE_5379_BRANCH (dev), never the ~/dev/new-agent-office checkout.
 #
-#   office-5379 install       clone origin/main into the install clone and build it (npm ci)
-#   office-5379 update        stop it if running, fast-forward the install clone to origin/main,
+#   office-5379 install       clone the branch into the install clone, build it (npm ci) and install
+#                             the worker tools (deploy/worker-tools.sh, sudo)
+#   office-5379 update        stop it if running, move the install clone to origin/<branch>,
 #                             build it again, and start it again if it was running
 #   office-5379 start | run   start it in the background (opens the browser, signed in)
 #   office-5379 quit | exit | stop   stop it and everything it started
@@ -14,6 +15,7 @@
 #
 #   OFFICE_5379_INSTALL     install clone (default ~/agent-office-5379)
 #   OFFICE_5379_REPO        repository to clone (default RossPlunkett/new-agent-office on GitHub)
+#   OFFICE_5379_BRANCH      branch to install and follow (default dev)
 #   AGENT_OFFICE_HOME       office state (default ~/.agent-office-5379)
 #   AGENT_OFFICE_PROJECTS   where floors are cloned (default ~/office-5379/floors)
 #   PORT                    default 4900 (4700 is the x230, 4800 raspberrypi, 4600 the Railway tunnel)
@@ -21,9 +23,13 @@ set -euo pipefail
 
 INSTALL=${OFFICE_5379_INSTALL:-$HOME/agent-office-5379}
 REPO=${OFFICE_5379_REPO:-https://github.com/RossPlunkett/new-agent-office.git}
+BRANCH=${OFFICE_5379_BRANCH:-dev}
 export AGENT_OFFICE_HOME=${AGENT_OFFICE_HOME:-$HOME/.agent-office-5379}
 export AGENT_OFFICE_PROJECTS=${AGENT_OFFICE_PROJECTS:-$HOME/office-5379/floors}
 export AGENT_OFFICE_N8N=off
+export AGENT_OFFICE_ME=${AGENT_OFFICE_ME:-inspiron}
+export AGENT_OFFICE_MACHINE=${AGENT_OFFICE_MACHINE:-inspiron}
+export AGENT_OFFICE_ROLE=${AGENT_OFFICE_ROLE:-branch}
 export PORT=${PORT:-4900}
 PIDFILE=$AGENT_OFFICE_HOME/office-5379.pid
 LOG=$AGENT_OFFICE_HOME/office-5379.log
@@ -44,7 +50,7 @@ install() {
     [[ ! -e $INSTALL ]] || { echo "office-5379: $INSTALL exists but is not a clone: move it away first" >&2; exit 2; }
     use_node
     echo "office-5379: cloning $REPO into $INSTALL"
-    git clone --branch main "$REPO" "$INSTALL"
+    git clone --branch "$BRANCH" "$REPO" "$INSTALL"
     build
     echo "office-5379 installed at $INSTALL: office-5379 start"
 }
@@ -55,6 +61,7 @@ build() {
     cd "$INSTALL"
     npm ci
     [[ -f $INSTALL/dist/server/server/cli.js ]] || { echo "office-5379: the build did not produce dist/server/server/cli.js" >&2; exit 1; }
+    if [[ -f $INSTALL/deploy/worker-tools.sh ]]; then bash "$INSTALL/deploy/worker-tools.sh" "$INSTALL"; fi
 }
 
 update() {
@@ -65,9 +72,10 @@ update() {
     local was_running=0
     running && was_running=1
     (( was_running )) && quit
-    echo "office-5379: updating $INSTALL to origin/main"
-    git fetch origin main
-    git merge --ff-only origin/main
+    echo "office-5379: updating $INSTALL to origin/$BRANCH"
+    git fetch origin "$BRANCH"
+    # Switching branch (e.g. an old main clone to dev) can't fast-forward; the clone is clean, so check it out.
+    git checkout -q -B "$BRANCH" "origin/$BRANCH"
     git log --oneline -1
     build
     echo "office-5379 updated"
