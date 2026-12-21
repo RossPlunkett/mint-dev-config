@@ -24,3 +24,6 @@ pass 'unknown machine without a profile stops'
 
 "$prog" help | grep -q 'stop | exit | quit' || fail 'help lists the stop aliases'
 pass 'help lists run/start and exit/quit aliases'
+
+grep -q 'env "${EXTRA_ENV\[@\]}" AGENT_OFFICE_INSTALLED=1 ' "$prog" || fail 'start marks the office as installed'
+pass 'start marks the office as installed, so it records its home for office-tasks'

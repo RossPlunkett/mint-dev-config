@@ -165,7 +165,8 @@ cmd_start() {
     exec 9>"$STATE/lock"
     flock -w 10 9 || die "another agent-office command is busy"
     cd "$INSTALL"
-    env "${EXTRA_ENV[@]}" AGENT_OFFICE_HOME="$OFFICE_HOME" AGENT_OFFICE_PROJECTS="$PROJECTS" PORT="$PORT" \
+    # AGENT_OFFICE_INSTALLED: an installed office, which records its home in ~/.config/agent-office/dir for office-tasks.
+    env "${EXTRA_ENV[@]}" AGENT_OFFICE_INSTALLED=1 AGENT_OFFICE_HOME="$OFFICE_HOME" AGENT_OFFICE_PROJECTS="$PROJECTS" PORT="$PORT" \
       setsid nohup npm start -- --port "$PORT" --host "$HOST" "${EXTRA_ARGS[@]}" >>"$LOG" 2>&1 </dev/null 9>&- &
   )
   for ((i = 0; i < 90; i++)); do
