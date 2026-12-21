@@ -6,6 +6,9 @@ export KITTY_CONFIG_DIRECTORY="$R/current/kitty"
 export RICE_NVIM="$R/nvim.lua"
 export GTK_THEME=Mint-Y-Dark-Aqua
 
+# Bare X11 sessions otherwise retain the default X-shaped background cursor.
+xsetroot -cursor_name left_ptr
+
 # Machine-specific display setup (xrandr layouts and the like) lives outside Git.
 [ -f "$HOME/.config/bspwm/local.sh" ] && . "$HOME/.config/bspwm/local.sh"
 

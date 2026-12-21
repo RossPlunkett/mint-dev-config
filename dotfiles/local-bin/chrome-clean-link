@@ -1,10 +1,5 @@
 #!/usr/bin/python3
-"""Open desktop links with chrome-clean in a new window on the next unused i3 workspace.
-
-Start above the focused workspace number; skip all existing workspace numbers.
-Registered by chrome-clean-link.desktop for HTTP/HTTPS links. The existing
-chrome-clean launcher retains its profile/session cleanup behavior.
-"""
+"""Open links with chrome-clean on a spare bspwm desktop or a new i3 workspace."""
 import json
 import os
 from pathlib import Path
@@ -12,20 +7,68 @@ import subprocess
 import sys
 
 
-def main():
-    workspaces = json.loads(subprocess.check_output(
-        ["i3-msg", "-t", "get_workspaces"], text=True
-    ))
+def output(*args):
+    return subprocess.check_output(args, text=True, stderr=subprocess.DEVNULL).strip()
+
+
+def window_manager():
+    try:
+        name = output("wmctrl", "-m").lower()
+        if "name: bspwm" in name:
+            return "bspwm"
+        if "name: i3" in name:
+            return "i3"
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    # Probe running window managers, not merely installed executables.
+    for name, args in (("bspwm", ("bspc", "query", "-M", "-m", "focused")),
+                       ("i3", ("i3-msg", "-t", "get_version"))):
+        try:
+            output(*args)
+            return name
+        except (OSError, subprocess.CalledProcessError):
+            pass
+    return None
+
+
+def select_bspwm_desktop():
+    desktops = output("bspc", "query", "-D", "-m", "focused", "--names").splitlines()
+    focused = output("bspc", "query", "-D", "-d", "focused", "--names")
+    index = desktops.index(focused)
+    # bspwm pre-creates desktops: reuse the next empty one, excluding the current one.
+    for target in desktops[index + 1:] + desktops[:index]:
+        nodes = subprocess.run(["bspc", "query", "-N", "-d", target, "-n", ".window"],
+                               capture_output=True, text=True, check=False)
+        if nodes.returncode not in (0, 1):
+            raise RuntimeError(f"bspwm could not inspect desktop {target}: {nodes.stderr}")
+        if not nodes.stdout.strip():
+            break
+    else:
+        used = set(output("bspc", "query", "-D", "--names").splitlines())
+        number = max((int(name) for name in used if name.isdecimal()), default=0) + 1
+        target = str(number)
+        subprocess.check_call(["bspc", "monitor", "-a", target])
+    subprocess.check_call(["bspc", "desktop", target, "-f"])
+
+
+def select_i3_workspace():
+    workspaces = json.loads(output("i3-msg", "-t", "get_workspaces"))
     focused = next(workspace for workspace in workspaces if workspace["focused"])
     used = {workspace["num"] for workspace in workspaces}
     target = max(0, focused["num"]) + 1
     while target in used:
         target += 1
-    result = json.loads(subprocess.check_output(
-        ["i3-msg", f"workspace number {target}"], text=True
-    ))
+    result = json.loads(output("i3-msg", f"workspace number {target}"))
     if not all(reply["success"] for reply in result):
         raise RuntimeError(f"i3 could not select workspace {target}: {result}")
+
+
+def main():
+    manager = window_manager()
+    if manager == "bspwm":
+        select_bspwm_desktop()
+    elif manager == "i3":
+        select_i3_workspace()
     launcher = str(Path.home() / ".local/bin/chrome-clean")
     os.execv(launcher, [launcher, "--new-window", *sys.argv[1:]])
 

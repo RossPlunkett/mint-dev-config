@@ -42,6 +42,7 @@ HOME="$home" "$ROOT/install-config.sh" --no-dconf >/dev/null
 pass 'new links, link handler and OMP config apply without replacing OMP settings'
 
 # The bspwm rice links its tracked files, and every rice renders and names a recorded wallpaper.
+grep -qx 'xsetroot -cursor_name left_ptr' "$ROOT/dotfiles/bspwm/bspwmrc" || fail 'bspwm background cursor not initialized'
 [[ "$(readlink -f "$home/.config/bspwm/bspwmrc")" == "$ROOT/dotfiles/bspwm/bspwmrc" ]] || fail 'bspwmrc not linked'
 [[ "$(readlink -f "$home/.config/rice/bin")" == "$ROOT/dotfiles/rice/bin" ]] || fail 'rice scripts not linked'
 for env in "$ROOT"/dotfiles/rice/themes/*/theme.env; do
@@ -127,5 +128,6 @@ if command -v i3 >/dev/null 2>&1; then
     [[ "$parser_output" != *'ERROR: CONFIG:'* ]] || fail 'i3 configuration rejected'
     pass 'i3 accepts configuration'
 fi
+python3 "$ROOT/tests/test-browser-launcher.py"
 bash "$ROOT/tests/test-skills.sh"
 printf 'All workstation behavior checks passed.\n'

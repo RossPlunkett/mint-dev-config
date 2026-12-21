@@ -65,7 +65,7 @@ Bash retains its caller's working directory rather than automatically entering a
 
 `chrome-clean` remains an explicit helper. It deletes the Chrome Default profile's session-recovery data before launching Chrome; do not use it when you want session restoration.
 
-Links open through `chrome-clean-link`, the default browser handler: a new `chrome-clean` window on the next unused numbered i3 workspace.
+Links open through `chrome-clean-link`, the default browser handler: a new `chrome-clean` window on the next empty bspwm desktop (created if all are occupied), or the next unused numbered i3 workspace. It detects the running window manager; another desktop opens the browser without workspace manipulation.
 
 **`office-5379`** runs the 5379's local Agent Office without n8n (`AGENT_OFFICE_N8N=off`), from its own install clone `~/agent-office-5379` (a clone of `RossPlunkett/new-agent-office`, `dev`), on `localhost:4900`: `office-5379 install` clones and builds it, `update` stops it if running, fast-forwards the clone to `origin/dev` (moving an older clone off `main`, forward only), rebuilds and restarts it if it was running, `start|run` starts it in the background, `stop|quit|exit` stops it and everything it started, `status` and `log` report. State is in `~/.agent-office-5379`, floors in `~/office-5379/floors`.
 
