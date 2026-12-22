@@ -46,6 +46,10 @@ check --links >/dev/null || fail 'a sign-in that runs out next week cuts nobody 
 status Running "$(node x230-1)" "$both"; says 'called x230-1' 'sudo tailscale set --hostname=x230'
 status Running "$(node x230)" "\"p\": $(node phone)"; says 'another account' "$up --force-reauth"
 status Running "$(node x230)" "\"a\": $(node railway-1)"; says 'raspberrypi is not on your Tailscale' 'On raspberrypi: sudo tailscale up'
+# The office here is found by its machine as well as its name, as the office finds itself.
+sed -i 's/"name": "x230"/"name": "laptop"/' "$HOME/office-codex/codex.json"
+says 'raspberrypi is not on your Tailscale' 'On raspberrypi: sudo tailscale up'
+sed -i 's/"name": "laptop"/"name": "x230"/' "$HOME/office-codex/codex.json"
 status Running "$(node x230)" "\"a\": $(node railway-1), \"b\": $(node raspberrypi | sed 's/"UserID": 1/"UserID": 2/')"; says 'under another account' 'On raspberrypi:'
 status Running "$(node x230 ", \"KeyExpiry\": \"$far\"")" "$both"
 [[ -z "$(check)" ]] || fail 'something is wrong with a good one'

@@ -53,7 +53,9 @@ def main():
     except (OSError, ValueError, KeyError, TypeError):
         offices = []
     host = lambda o: (o.get("tailscaleHostname") or o["machine"]).split(".")[0].lower()
-    mine = next((o for o in offices if o["name"] == args.me), None)
+    # By its name, else as the office finds itself: the one office on this machine (--me is its machine id too).
+    here = [o for o in offices if ALIASES.get(o.get("machine"), o.get("machine")) == ALIASES.get(args.me, args.me)]
+    mine = next((o for o in offices if o["name"] == args.me), here[0] if len(here) == 1 else None)
     status = ask("status", "--json") if shutil.which("tailscale") else None
     state, me = (status or {}).get("BackendState", ""), (status or {}).get("Self") or {}
     # Without a list of offices the name it has already is the one others may know it by.
