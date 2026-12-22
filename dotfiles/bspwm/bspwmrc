@@ -45,8 +45,7 @@ pgrep -x sxhkd >/dev/null || sxhkd -c "$R/sxhkdrc" &
 rice-theme "$(cat "$R/current/name" 2>/dev/null || echo osaka-jade)"
 
 if [ -z "$RICE_TEST" ]; then
-  pgrep -x xss-lock >/dev/null || xss-lock --transfer-sleep-lock -- i3lock --nofork &
-  xset s 1500 1500; xset +dpms; xset dpms 0 0 1500
+  "$HOME/.local/bin/session-idle"
   pgrep -x nm-applet >/dev/null || nm-applet &
   pgrep -x copyq >/dev/null || copyq &
   [ -e "$XDG_RUNTIME_DIR/rice-dex-done" ] || { touch "$XDG_RUNTIME_DIR/rice-dex-done"; dex --autostart --environment bspwm & }

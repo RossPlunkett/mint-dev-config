@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# What the i3 and bspwm sessions do when idle. Default: nothing, so the screen
+# stays lit and unlocked. `scripts/install-always-on.sh --disable` brings back
+# locking and a 25 minute screen timeout.
+if [[ -e "$HOME/.config/mint-dev-config/allow-idle" ]]; then
+    pgrep -x xss-lock >/dev/null || xss-lock --transfer-sleep-lock -- i3lock --nofork &
+    xset s 1500 1500
+    xset +dpms
+    xset dpms 0 0 1500
+else
+    pkill -x xss-lock
+    xset s off
+    xset s noblank
+    xset -dpms
+fi

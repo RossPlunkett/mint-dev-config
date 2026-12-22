@@ -26,7 +26,7 @@ The bootstrap records software and portable preferences, not application login s
 - [ ] Log out or reboot after Docker group changes; verify `docker run --rm hello-world`.
 - [ ] Select **i3** at login; leave Cinnamon available as a fallback.
 - [ ] Confirm GNOME Terminal's black background, blue text, Ubuntu Mono 12, 7% transparency, hidden scrollbar/bell, and hidden menubar.
-- [ ] Test workspace, audio, screenshot, and automatic locking behavior. **Super+Shift+X force-kills applications.** Super+Q and the karaoke launcher are intentionally absent.
+- [ ] Test workspace, audio, screenshot behavior, and that the screen stays lit and unlocked when idle. **Super+Shift+X force-kills applications.** Super+Q and the karaoke launcher are intentionally absent.
 - [ ] Check CopyQ pin/tag commands; do not restore old clipboard history.
 - [ ] Launch Blender and draw.io. Add any required Blender add-ons separately; no scene, add-on credential, or application session state is copied automatically.
 - [ ] Test **Super+D → o → Enter** after the Ross-o-Fone checkout and OMP authentication are ready.

@@ -64,22 +64,24 @@ while IFS=$'\t' read -r theme _; do
 done <"$ROOT/manifests/wallpapers.tsv"
 pass 'bspwm rice links, renders every rice, and records every default wallpaper'
 
-# The always-on script must reach all three layers, and undo them, without touching this machine.
+# The always-on script must reach every layer, and undo them, without touching this machine.
 stubs="$work/stubs" calls="$work/always-on-calls"
 mkdir -p "$stubs" "$work/always-on"
 for tool in systemctl gsettings sudo; do
-    printf '#!/usr/bin/env bash\nprintf "%s %%s\\n" "$*" >>"%s"\n[[ "$*" == list-schemas ]] && printf "org.cinnamon.settings-daemon.plugins.power\\n"\nexit 0\n' "$tool" "$calls" >"$stubs/$tool"
+    printf '#!/usr/bin/env bash\nprintf "%s %%s\\n" "$*" >>"%s"\n[[ "$*" == list-schemas ]] && printf "org.cinnamon.settings-daemon.plugins.power\\norg.cinnamon.desktop.screensaver\\norg.cinnamon.desktop.session\\n"\nexit 0\n' "$tool" "$calls" >"$stubs/$tool"
     chmod +x "$stubs/$tool"
 done
-HOME="$work/always-on" PATH="$stubs:$PATH" "$ROOT/scripts/install-always-on.sh" >/dev/null
+DISPLAY= HOME="$work/always-on" PATH="$stubs:$PATH" "$ROOT/scripts/install-always-on.sh" >/dev/null
 cmp "$ROOT/dotfiles/systemd/keep-awake.service" "$work/always-on/.config/systemd/user/keep-awake.service" || fail 'keep-awake unit not installed'
 grep -q 'enable --now keep-awake.service' "$calls" || fail 'keep-awake not enabled'
 grep -q 'logind.conf.d/50-always-on.conf' "$calls" || fail 'lid setting not installed'
 grep -q 'sleep-inactive-battery-type nothing' "$calls" || fail 'Cinnamon sleep not disabled'
-HOME="$work/always-on" PATH="$stubs:$PATH" "$ROOT/scripts/install-always-on.sh" --disable >/dev/null
+grep -q 'screensaver lock-enabled false' "$calls" && grep -q 'desktop.session idle-delay 0' "$calls" || fail 'Cinnamon locking not disabled'
+DISPLAY= HOME="$work/always-on" PATH="$stubs:$PATH" "$ROOT/scripts/install-always-on.sh" --disable >/dev/null
 [[ ! -e "$work/always-on/.config/systemd/user/keep-awake.service" ]] || fail 'keep-awake unit not removed'
 grep -q 'reset org.cinnamon.settings-daemon.plugins.power sleep-inactive-ac-type' "$calls" || fail 'Cinnamon sleep not restored'
-pass 'always-on script applies and undoes all three layers'
+[[ -e "$work/always-on/.config/mint-dev-config/allow-idle" ]] || fail 'X session locking not restored'
+pass 'always-on script applies and undoes every layer'
 
 # The audio script must touch only the group, GRUB drop-in and governor unit, and undo them.
 calls="$work/audio-calls"

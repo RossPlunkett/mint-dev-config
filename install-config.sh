@@ -51,6 +51,7 @@ link_file "$ROOT/dotfiles/local-bin/chrome-clean" "$HOME/.local/bin/chrome-clean
 link_file "$ROOT/dotfiles/local-bin/chrome-clean-link" "$HOME/.local/bin/chrome-clean-link"
 link_file "$ROOT/dotfiles/local-bin/o" "$HOME/.local/bin/o"
 link_file "$ROOT/dotfiles/local-bin/sync-skills" "$HOME/.local/bin/sync-skills"
+link_file "$ROOT/dotfiles/local-bin/session-idle" "$HOME/.local/bin/session-idle"
 link_file "$ROOT/dotfiles/local-bin/office-open" "$HOME/.local/bin/office-open"
 link_file "$ROOT/dotfiles/local-bin/office-5379" "$HOME/.local/bin/office-5379"
 # agent-office: the machine-table program on the X230, the 5379's own launcher elsewhere.
