@@ -53,6 +53,8 @@ In this order:
 
 If `setup` stops, or you stop it, type `agent-office setup` again. It goes on where it was and does nothing twice.
 
+A laptop installed again gets its old office back: give it the old name. While that office is off, `setup` asks whether this is its computer, installed again, and on yes uses its repository and its place in the list as they are. An office that is on is never taken over. In Tailscale's admin page, remove the laptop's old entry, so the new one gets its name.
+
 What it does: it clones and builds the office's `dev` branch in `~/agent-office-<name>`, makes the private repository `agent-office-data-<name>` beside your other offices' data, adds the office to your list of offices, starts it, turns on its voice if one of your offices makes the voices, and looks whether the offices that are on are linked. The machine's own settings are in `~/.config/mint-dev-config/office`, outside this repository. An agent cannot run it.
 
 ### Mint 22.3 and 27
