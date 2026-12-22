@@ -59,9 +59,6 @@ super + r : {j,k,l,semicolon,Left,Down,Up,Right}
 # Escape is sxhkd's built-in way out of a chain, so the other two exit keys press it.
 super + r : {Return,super + r}
 	xdotool key Escape
-# Talk instead of typing: number pad + to start, + again to type what you said, - to drop it.
-{KP_Add,KP_Subtract}
-	~/.local/bin/voice-type {toggle,cancel}
 XF86Audio{RaiseVolume,LowerVolume}
 	pactl set-sink-volume @DEFAULT_SINK@ {+10%,-10%}
 XF86AudioMute

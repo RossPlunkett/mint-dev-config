@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Talking to this machine, and it talking back. Opt-in; bootstrap does not run it.
-#   (default)   speech to text (voice-listen.service) for dictation (voice-type, number pad +)
+#   (default)   speech to text (voice-listen.service) for dictation (voice-type)
 #   --speak     also the voices (voice-speak.service): needs ~/dev/OmniVoice and an NVIDIA card
 #   --disable   stops both and removes the services; models and voices are kept
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
