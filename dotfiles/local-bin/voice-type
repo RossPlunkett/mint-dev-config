@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Talk instead of typing. Press the key, talk, press it again: what you said, without the
 # ums, is typed wherever the cursor is. `voice-type` toggles; `voice-type cancel` drops it. For a key that is
-# held while you talk (voice-key: 7 on the number pad): `voice-type start` and `voice-type stop`.
+# held while you talk (voice-key: 7 and 8 on the number pad): `voice-type start`, then `voice-type stop`, or
+# `voice-type send`, which also presses Enter.
 # Speech becomes text on this machine (voice/listen-server.py). Only that text goes to
 # Haiku to be tidied; VOICE_TYPE_RAW=1 skips that and nothing leaves the machine.
 set -euo pipefail
@@ -53,13 +54,15 @@ stop() {
     [[ -n "$text" ]] || { say 'Heard nothing'; exit 0; }
     # On one line: a line break would be typed as Enter, and send it.
     printf '%s' "$text" | tidy | tr -s '\n\t ' ' ' | xdotool type --clearmodifiers --delay 4 --file -
+    # A moment, so that a terminal takes it for a key and not for the end of pasted text.
+    if [[ "${1:-}" == send ]]; then sleep 0.15; xdotool key --clearmodifiers Return; fi
 }
 
 case "${1:-toggle}" in
     toggle) if recording; then stop; else start '🎤 Talk. Same key when done.'; fi ;;
     start) if ! recording; then start '🎤 Talk. Let go when done.'; fi ;;
-    stop) if recording; then stop; fi ;;
+    stop | send) if recording; then stop "$1"; fi ;;
     cancel) if recording; then finish; rm -f "$wav"; say 'Dropped'; fi ;;
     tidy) tidy ;;
-    *) printf 'Usage: voice-type [toggle|start|stop|cancel|tidy]\n' >&2; exit 2 ;;
+    *) printf 'Usage: voice-type [toggle|start|stop|send|cancel|tidy]\n' >&2; exit 2 ;;
 esac

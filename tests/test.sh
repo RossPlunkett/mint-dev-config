@@ -182,7 +182,7 @@ mkdir -p "$talk/bin" "$talk/run" "$talk/home"
 printf '#!/bin/bash\nfor f in "$@"; do :; done; echo sound >"$f"; trap "exit 0" TERM; while :; do sleep 0.05; done\n' >"$talk/bin/pw-record"
 printf '#!/usr/bin/env bash\n[[ "$*" == */health* ]] || echo "{\\"text\\": \\"um please run the tests\\"}"\n' >"$talk/bin/curl"
 printf '#!/usr/bin/env bash\ncat >/dev/null; printf %%s "$TIDIED"\n' >"$talk/bin/claude"
-printf '#!/usr/bin/env bash\ncat >"%s/typed"\n' "$talk" >"$talk/bin/xdotool"
+printf '#!/usr/bin/env bash\nif [[ $1 == key ]]; then echo "${@: -1}" >"%s/pressed"; else cat >"%s/typed"; fi\n' "$talk" "$talk" >"$talk/bin/xdotool"
 printf '#!/usr/bin/env bash\n' >"$talk/bin/notify-send"
 chmod +x "$talk"/bin/*
 voice_type() { HOME="$talk/home" XDG_RUNTIME_DIR="$talk/run" PATH="$talk/bin:$PATH" "$ROOT/dotfiles/local-bin/voice-type" "$@"; }
@@ -199,6 +199,9 @@ TIDIED='Run the tests now.' voice_type start; sleep 0.3; TIDIED='Run the tests n
 [[ "$(cat "$talk/typed")" == 'Run the tests now.' && -z "$(ls "$talk/run/voice-type")" ]] || fail 'a held key does not type, or a recording was kept'
 TIDIED=$'Run the tests.\n\nThen tell me.' voice_type start; sleep 0.3; TIDIED=$'Run the tests.\n\nThen tell me.' voice_type stop
 [[ "$(cat "$talk/typed")" == 'Run the tests. Then tell me.' ]] || fail 'a line break was typed, which sends what was said'
+[[ ! -e "$talk/pressed" ]] || fail 'Enter pressed without being asked to'
+voice_type start; sleep 0.3; voice_type send
+[[ -s "$talk/typed" && "$(cat "$talk/pressed" 2>/dev/null)" == Return ]] || fail 'send does not type and press Enter'
 rm "$talk/typed"; voice_type stop; [[ ! -e "$talk/typed" ]] || fail 'letting go without a recording typed'
 pass 'dictation types tidied words, keeps no recording, and can be dropped'
 

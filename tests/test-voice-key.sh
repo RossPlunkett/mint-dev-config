@@ -18,12 +18,14 @@ export DISPLAY=":$(cat "$work/number")"
 XDG_RUNTIME_DIR="$work" "$work/bin/voice-key" & key=$!
 sleep 0.7
 code="$(xmodmap -pke | awk '/ KP_7( |$)/{print $2; exit}')"
+eight="$(xmodmap -pke | awk '/ KP_8( |$)/{print $2; exit}')"
 lock="$(xmodmap -pke | awk '/ Num_Lock( |$)/{print $2; exit}')"
-hold() { xdotool keydown "$code" sleep "$1" keyup "$code"; sleep 0.3; }
+hold() { xdotool keydown "${2:-$code}" sleep "$1" keyup "${2:-$code}"; sleep 0.3; }
 hold 0.5; [[ ! -s "$work/calls" ]] || fail 'took the key with Num Lock off'
 xdotool key "$lock"; sleep 0.2
 hold 0.9; [[ "$(xargs <"$work/calls")" == 'start stop' ]] || fail "holding 7 did: $(xargs <"$work/calls")"
+: >"$work/calls"; hold 0.5 "$eight"; [[ "$(xargs <"$work/calls")" == 'start send' ]] || fail "holding 8 did: $(xargs <"$work/calls")"
 : >"$work/calls"; hold 0.05; [[ "$(xargs <"$work/calls")" == 'start cancel' ]] || fail "a slip did: $(xargs <"$work/calls")"
 : >"$work/calls"; xdotool key Caps_Lock; hold 0.5; [[ "$(xargs <"$work/calls")" == 'start stop' ]] || fail 'Caps Lock got in the way'
 ! XDG_RUNTIME_DIR="$work" "$work/bin/voice-key" 2>/dev/null || fail 'a second one ran beside the first'
-printf 'ok - 7 on the number pad, held with Num Lock on, records and types\n'
+printf 'ok - 7 and 8 on the number pad, held with Num Lock on, record and type, and 8 sends\n'
