@@ -170,4 +170,5 @@ fi
 python3 "$ROOT/tests/test-browser-launcher.py"
 bash "$ROOT/tests/test-skills.sh"
 bash "$ROOT/tests/test-punt.sh"
+bash "$ROOT/tests/test-number-pad.sh"
 printf 'All workstation behavior checks passed.\n'

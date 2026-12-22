@@ -7,6 +7,7 @@ xss-lock
 i3lock
 wmctrl
 xdotool
+python3-xlib
 x11-utils
 maim
 xclip

@@ -48,5 +48,7 @@ if [ -z "$RICE_TEST" ]; then
   "$HOME/.local/bin/session-idle"
   pgrep -x nm-applet >/dev/null || nm-applet &
   pgrep -x copyq >/dev/null || copyq &
-  [ -e "$XDG_RUNTIME_DIR/rice-dex-done" ] || { touch "$XDG_RUNTIME_DIR/rice-dex-done"; dex --autostart --environment bspwm & }
+  # Once a login, not once a boot: this directory outlives a logout while services or ssh keep the user around.
+  dex_done="$XDG_RUNTIME_DIR/rice-dex-done${XDG_SESSION_ID:+-$XDG_SESSION_ID}"
+  [ -e "$dex_done" ] || { touch "$dex_done"; dex --autostart --environment bspwm & }
 fi

@@ -8,6 +8,7 @@
 #   agent-office stop | exit | quit   stop the office and its agents (saved work is kept)
 #   agent-office status           whether it runs, where, and its install
 #   agent-office logs [-f]        the office's log (-f follows it)
+#   agent-office voice ...        the office's own voice command: on, off, host, keys on|off|status (voice --help)
 #
 # The port, install directory, state and data belong to the machine, not the program: the table below
 # is keyed by the DMI product ("ThinkPad X230" -> x230), or AGENT_OFFICE_MACHINE names one. An office
@@ -113,6 +114,11 @@ install_cli() {
   (cd "$INSTALL" && node bin/agent-office.js install-cli) || say "office-tasks wasn't put on PATH (see above); the office is fine"
 }
 
+voice_keys() {
+  # The number pad, where voice is on already (an install over kept data); never fatal.
+  "$(dirname "$(readlink -f "$0")")/../../scripts/install-voice-keys.sh" "$INSTALL" "$OFFICE_HOME" || say "the number pad wasn't turned on (see above); the office is fine"
+}
+
 cmd_install() {
   need_machine
   [[ -z "$(office_pids)" ]] || die "the office is running: agent-office stop first, then install (it rebuilds the clone it runs from)"
@@ -124,6 +130,7 @@ cmd_install() {
   (cd "$INSTALL" && npm ci --no-audit --no-fund && npm run build)
   install_cli
   install_tools
+  voice_keys
   say "installed. Start it with: agent-office start"
 }
 
@@ -149,6 +156,8 @@ cmd_update() {
   (cd "$INSTALL" && npm ci --no-audit --no-fund && npm run build)
   install_cli
   install_tools || say "worker tools not complete (they need sudo): run agent-office install in a terminal"
+  # The number pad's program, if it runs, goes on with the new version.
+  systemctl --user try-restart agent-office-voice-keys.service 2>/dev/null || true
   say "updated to $(git -C "$INSTALL" log -1 --format='%h %s')"
   if ((was_running)); then cmd_start; else say "the office was not running; start it with agent-office start"; fi
 }
@@ -197,6 +206,13 @@ cmd_stop() {
   die "still running after 60 s (PID $(office_pids | tr '\n' ' ')); it was sent SIGTERM only, so check it before doing more"
 }
 
+cmd_voice() {
+  need_machine
+  [[ -f "$INSTALL/dist/server/server/cli.js" ]] || die "not built: run agent-office install"
+  cd "$INSTALL"
+  exec env "${EXTRA_ENV[@]}" AGENT_OFFICE_HOME="$OFFICE_HOME" node bin/agent-office.js voice "$@"
+}
+
 cmd_logs() {
   [[ -f "$LOG" ]] || die "no log yet at $LOG"
   if [[ "${1:-}" == -f ]]; then exec tail -n 100 -f "$LOG"; fi
@@ -213,6 +229,7 @@ Usage: agent-office <command>
   stop | exit | quit    stop the office and its agents (saved work is kept)
   status                whether it runs, and where
   logs [-f]             the log; -f follows it
+  voice ...             talk to the office: on, off, keys on|off|status (voice --help)
 EOF
 }
 
@@ -222,6 +239,7 @@ case "${1:-}" in
   start | run) cmd_start ;;
   stop | exit | quit) cmd_stop ;;
   status) cmd_status ;;
+  voice) shift; cmd_voice "$@" ;;
   logs) shift; cmd_logs "${1:-}" ;;
   "" | help | -h | --help) usage ;;
   *) usage >&2; die "unknown command: $1" ;;

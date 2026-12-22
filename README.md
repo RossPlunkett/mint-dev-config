@@ -74,7 +74,7 @@ Bash retains its caller's working directory rather than automatically entering a
 
 Links open through `chrome-clean-link`, the default browser handler: a new `chrome-clean` window on the next empty bspwm desktop (created if all are occupied), or the next unused numbered i3 workspace. It detects the running window manager; another desktop opens the browser without workspace manipulation.
 
-**`office-5379`** runs the 5379's local Agent Office without n8n (`AGENT_OFFICE_N8N=off`), from its own install clone `~/agent-office-5379` (a clone of `RossPlunkett/new-agent-office`, `dev`), on `localhost:4900`: `office-5379 install` clones and builds it, `update` stops it if running, fast-forwards the clone to `origin/dev` (moving an older clone off `main`, forward only), rebuilds and restarts it if it was running, `start|run` starts it in the background, `stop|quit|exit` stops it and everything it started, `status` and `log` report. State is in `~/.agent-office-5379`, floors in `~/office-5379/floors`.
+**`office-5379`** runs the 5379's local Agent Office without n8n (`AGENT_OFFICE_N8N=off`), from its own install clone `~/agent-office-5379` (a clone of `RossPlunkett/new-agent-office`, `dev`), on `localhost:4900`: `office-5379 install` clones and builds it, `update` stops it if running, fast-forwards the clone to `origin/dev` (moving an older clone off `main`, forward only), rebuilds and restarts it if it was running, `start|run` starts it in the background, `stop|quit|exit` stops it and everything it started, `status` and `log` report, and `voice ...` is the office's own voice command. State is in `~/.agent-office-5379`, floors in `~/office-5379/floors`.
 
 **Super+D → office** (`office-open`) opens the Agent Office in a Chrome incognito window on the current desktop. It reuses a live tunnel on `localhost:4600`, otherwise starts `~/dev/new-agent-office/scripts/startOffice.sh --no-open` in the background (log: `$XDG_RUNTIME_DIR/office-tunnel.log`) and waits up to 30s. The tunnel stays up after the window closes; stop it with `pkill -f "railway.sh open --name oaken-delta"`. `OFFICE_REPO` and `OFFICE_PORT` override the checkout and port. `office-open next` or `office-open <desktop>` instead puts the window, fullscreen, on the first empty desktop of the focused monitor or the named one (created if absent). It detects the running window manager (`wmctrl -m`, then the process list), falling back to bspwm, then i3; `OFFICE_WM=bspwm|i3` forces one. The `/runoffice` skill uses this.
 
@@ -102,6 +102,14 @@ A third login session, **bspwm**, sits beside Cinnamon and i3 without touching e
 - Only the text goes to Haiku, through your Claude sign-in, to be tidied. `VOICE_TYPE_RAW=1` skips that.
 - `--speak` also starts the voices for `agent-voice` and the office's crew (`voice-speak.service`, OmniVoice; wants an NVIDIA card). Voices live in `~/.agent-voice/voices/<name>/` and stay out of Git.
 - `--disable` removes both services. Bootstrap runs none of this.
+
+### The number pad and the Agent Office
+
+With Num Lock on, the number pad belongs to the Agent Office, in every program: hold `.` and talk. With Num Lock off, the program in front has it. **Super+N** (`num-lock`, in bspwm and i3) switches Num Lock, for keyboards without the key, and a notification says who has the number pad now.
+
+- `scripts/install-voice-keys.sh` turns it on where an installed office has voice on (its own `agent-office voice keys on`), and changes nothing elsewhere. Bootstrap runs it, and so do `agent-office install` and `office-5379 install`. An office kept somewhere else: `./scripts/install-voice-keys.sh <checkout> <the folder it was started in>`.
+- On a new machine the office comes after bootstrap: turn its voice on (`agent-office voice on`), then run the script, or `agent-office voice keys on`, in a terminal on the desktop. `agent-office voice keys off` undoes it.
+- It needs X11 and `python3-xlib`, which bootstrap installs.
 
 ## Low-latency audio
 
@@ -137,7 +145,7 @@ This records a local marker at `~/.config/mint-dev-config/blender-software-rende
 
 ## Agent Office program
 
-`dotfiles/local-bin/agent-office` (linked to `~/.local/bin/agent-office` by `install-config.sh`) runs the office in `~/dev/new-agent-office`'s fork on this machine from the command line: `agent-office install` clones and builds the office into the machine's install clone and installs the worker tools (asks for sudo); `update` fast-forwards that clone to origin's `dev` (switching an older clone off `main`, forward only), rebuilds and restarts it if it was running; `start` (or `run`) starts it in the background; `stop` (or `exit`, `quit`) stops it and its agents, saved work kept; `status` and `logs [-f]` show it. The port, install clone, office data and branch belong to the machine: the table in the script is keyed by the DMI product, so this ThinkPad X230 runs on port 4700 from `~/agent-office-x230`. An office started by hand from that clone is found and stopped too, and nothing else is ever signalled. `tests/test-agent-office.sh` covers the failure paths without touching a running office.
+`dotfiles/local-bin/agent-office` (linked to `~/.local/bin/agent-office` by `install-config.sh`) runs the office in `~/dev/new-agent-office`'s fork on this machine from the command line: `agent-office install` clones and builds the office into the machine's install clone and installs the worker tools (asks for sudo); `update` fast-forwards that clone to origin's `dev` (switching an older clone off `main`, forward only), rebuilds and restarts it if it was running; `start` (or `run`) starts it in the background; `stop` (or `exit`, `quit`) stops it and its agents, saved work kept; `status` and `logs [-f]` show it; `voice ...` is the office's own voice command. The port, install clone, office data and branch belong to the machine: the table in the script is keyed by the DMI product, so this ThinkPad X230 runs on port 4700 from `~/agent-office-x230`. An office started by hand from that clone is found and stopped too, and nothing else is ever signalled. `tests/test-agent-office.sh` covers the failure paths without touching a running office.
 
 ## Exclusions and machine state
 

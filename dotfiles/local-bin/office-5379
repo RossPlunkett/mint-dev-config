@@ -9,6 +9,7 @@
 #   office-5379 quit | exit | stop   stop it and everything it started
 #   office-5379 status        is it running, where, and its log
 #   office-5379 log           follow its log
+#   office-5379 voice ...     the office's own voice command: on, off, host, keys on|off|status (voice --help)
 #   office-5379 password      set the sign-in password (typed twice, not echoed, at least 8 characters);
 #                             kept in $AGENT_OFFICE_HOME/password, mode 600, and used by every start
 #
@@ -46,6 +47,8 @@ install() {
     echo "office-5379: cloning $REPO into $INSTALL"
     git clone --branch dev "$REPO" "$INSTALL"
     build
+    # The number pad, where voice is on already (an install over kept data); never fatal.
+    "$(dirname "$(readlink -f "$0")")/../../scripts/install-voice-keys.sh" "$INSTALL" "$AGENT_OFFICE_HOME" || echo "office-5379: the number pad wasn't turned on (see above); the office is fine"
     echo "office-5379 installed at $INSTALL: office-5379 start"
 }
 
@@ -76,6 +79,8 @@ update() {
     git merge --ff-only origin/dev
     git log --oneline -1
     build
+    # The number pad's program, if it runs, goes on with the new version.
+    systemctl --user try-restart agent-office-voice-keys.service 2>/dev/null || true
     echo "office-5379 updated"
     (( was_running )) && start
     return 0
@@ -107,6 +112,13 @@ quit() {
     echo 'office-5379 stopped'
 }
 
+voice() {
+    [[ -f $INSTALL/dist/server/server/cli.js ]] || { echo "office-5379: $INSTALL isn't built: office-5379 install or update" >&2; exit 2; }
+    use_node
+    cd "$INSTALL"
+    exec node bin/agent-office.js voice "$@"
+}
+
 password() {
     local first second
     read -r -s -p "new office password (8+ characters): " first; echo
@@ -124,6 +136,7 @@ case "$cmd" in
     install) install ;;
     update) update ;;
     password) password ;;
+    voice) voice "$@" ;;
     start|run) start "$@" ;;
     quit|exit|stop) quit ;;
     status) if running; then echo "running (pid $(cat "$PIDFILE")) on http://localhost:$PORT, log $LOG"; else echo 'not running'; fi ;;

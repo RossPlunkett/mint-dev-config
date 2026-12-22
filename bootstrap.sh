@@ -62,6 +62,7 @@ Installation phases:
   - Linux audio and JUCE build dependencies
   - Low-latency audio: pipewire group (realtime), preempt=full threadirqs, performance CPU governor
   - Always on: no sleep or lid suspend, screen stays lit and unlocked
+  - The number pad for the Agent Office while Num Lock is on, where an office with voice is installed
   - earlyoom: kills the biggest process (Chrome/node first) before memory runs out
   - Homebrew CLI tools (Node deliberately excluded)
   - NVM + Node 22, Bun, and Pi with the recorded UI/subagents/Claude bridge profile
@@ -103,6 +104,7 @@ install_editor_and_skills
 "$ROOT/scripts/install-audio.sh"
 "$ROOT/scripts/install-earlyoom.sh"
 "$ROOT/scripts/install-always-on.sh"
+"$ROOT/scripts/install-voice-keys.sh"
 
 if ((WITH_PROJECTS)); then
     if github_access_ready; then

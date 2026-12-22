@@ -59,6 +59,9 @@ super + r : {j,k,l,semicolon,Left,Down,Up,Right}
 # Escape is sxhkd's built-in way out of a chain, so the other two exit keys press it.
 super + r : {Return,super + r}
 	xdotool key Escape
+# Num Lock, for keyboards without the key: on, the office has the number pad; off, the program in front.
+super + n
+	num-lock
 XF86Audio{RaiseVolume,LowerVolume}
 	pactl set-sink-volume @DEFAULT_SINK@ {+10%,-10%}
 XF86AudioMute
