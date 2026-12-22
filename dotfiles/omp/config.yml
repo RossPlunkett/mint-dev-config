@@ -5,3 +5,7 @@ dev:
   autoqaConsent: granted
 claudeResets:
   autoRedeem: "no"
+# Shared skills come from ~/.agents/skills; other agents keep their own.
+skills:
+  enableClaudeUser: false
+  enableCodexUser: false

@@ -43,7 +43,12 @@ APT, Homebrew, Flatpak, and project inventories live in `manifests/`. Other offi
 
 The inventory includes **bro**, **wayfinder**, **grill-me**, **Matt Pocock's tdd**, **pstack unslop**, and the installed **Caveman and Ponytail skill families**, alongside the existing Matt Pocock baseline. **agentic**, **show-me**, **runoffice** and **_kk** (typed `/_kk`: do it and push it without asking) have no upstream: they are marked `bundled` and always install from `fallback-skills/personal/`. **rofdev** and **officedev** deliberately stay out of this repository; copy them from their project repositories' master. Source URLs, bundled snapshot provenance, and licenses are recorded in [fallback-skills/README.md](fallback-skills/README.md).
 
-**`~/.agents/skills` is the one skills folder on the machine.** Codex, Pi, OMP and OpenCode read it directly, and `~/.claude/skills` is a link to it, so a skill added there, by the installer or by hand, reaches every agent. Skills already in an agent's own folder are moved into it (a second copy of a name is backed up under `~/.config-backups`; Codex's built-in `.system` stays). Independently managed custom skills are preserved. Downloading skill content does not execute its scripts or install the source repository's full plugin, hooks, services, or MCP integration.
+Where a skill lives decides who sees it:
+
+- **`~/.agents/skills`**: every agent. Codex, Pi, OMP and OpenCode read it directly.
+- **`~/.claude/skills`**: Claude Code only, including the skills synced from claude.ai.
+
+Claude cannot read the shared folder, so **run `sync-skills` after adding or removing a shared skill** by hand; it links them into Claude's folder. The installer runs it itself. OMP's and OpenCode's reading of Claude's folder is switched off (`dotfiles/omp/config.yml`, `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS`); on a machine that already had an OMP config, run `omp config set skills.enableClaudeUser false`. Independently managed custom skills are preserved. Downloading skill content does not execute its scripts or install the source repository's full plugin, hooks, services, or MCP integration.
 
 To refresh only skills, run `./scripts/install-skills.sh`. To refresh bundled fallbacks, review the upstream changes and update their copies and provenance together; bootstrap never rewrites the repository's fallback snapshots.
 

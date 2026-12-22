@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Run after adding or removing a skill in ~/.agents/skills.
+#
+#   ~/.agents/skills  every agent. Codex, Pi, OMP and OpenCode read it directly.
+#   ~/.claude/skills  Claude Code only. It cannot read the shared folder, so each
+#                     shared skill is linked in here.
+# Where a skill lives decides who sees it; nothing is copied.
+set -euo pipefail
+shared="$HOME/.agents/skills"
+claude="$HOME/.claude/skills"
+
+# Earlier setups linked the whole folder; Claude's synced claude.ai skills landed
+# in the shared one. Give Claude its own folder back.
+if [[ -L "$claude" && "$(realpath -m -- "$claude")" == "$(realpath -m -- "$shared")" ]]; then
+    rm -- "$claude"
+    mkdir -p "$claude"
+    [[ ! -d "$shared/synced" ]] || mv -- "$shared/synced" "$claude/synced"
+fi
+mkdir -p "$shared" "$claude"
+
+shopt -s nullglob
+for link in "$claude"/*; do
+    if [[ -L "$link" && ! -e "$link" && "$(readlink -- "$link")" == "$shared"/* ]]; then
+        rm -- "$link"
+        printf 'removed  %s\n' "$link"
+    fi
+done
+for skill in "$shared"/*/SKILL.md; do
+    name="$(basename "$(dirname "$skill")")"
+    target="$claude/$name"
+    if [[ ! -e "$target" && ! -L "$target" ]]; then
+        ln -s -- "$shared/$name" "$target"
+        printf 'link     %s\n' "$target"
+    elif [[ "$(readlink -- "$target")" != "$shared/$name" ]]; then
+        printf 'skip     %s: Claude has its own skill of that name\n' "$target"
+    fi
+done

@@ -11,9 +11,8 @@ set -euo pipefail
 # directory is copied (symlinks dereferenced) into ~/.agents/skills/<skill-name>.
 # A clone-url of "bundled" means the skill lives in this repository: no clone,
 # always the bundled copy.
-# That is the one skills folder on the machine: Codex, Pi, OMP and OpenCode read
-# it directly, and ~/.claude/skills is a link to it. A skill added there by hand
-# reaches every agent.
+# Codex, Pi, OMP and OpenCode read that folder directly; dotfiles/local-bin/sync-skills
+# links its skills into Claude Code's own folder.
 # Nothing inside a downloaded skill is executed.
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -21,13 +20,11 @@ MANIFEST="$ROOT/manifests/skills.tsv"
 FALLBACK_ROOT="$ROOT/fallback-skills"
 STORE="$HOME/.agents/skills"
 OLD_STORE="$HOME/.local/share/mint-dev-config-skills"
-CLAUDE_SKILLS="$HOME/.claude/skills"
-# These CLIs read $STORE themselves, so anything here would show up twice.
+# These CLIs read $STORE themselves; links to it here would show each skill twice.
 DUPLICATE_DIRS=(
     "$HOME/.codex/skills"
     "$HOME/.config/opencode/skills"
 )
-BACKUP_DIR="$HOME/.config-backups/skills-$(date +%Y%m%d-%H%M%S)"
 # Symlinks into these trees were made by earlier installers (the old
 # install-matt-skills.sh checkout and manual plugin installs); a link here that
 # points at a directory with the same skill name is replaced by the managed one.
@@ -153,62 +150,23 @@ replaceable_link() {
     return 1
 }
 
-# Empty an agent's own skills folder into $STORE: drop links that already lead
-# there, move the user's own skills in, and back up a same-named second copy.
-drain() {
-    local directory="$1" entry name resolved
-    for entry in "$directory"/*; do
-        name="$(basename "$entry")"
-        # Codex keeps its built-in skills in .system.
-        [[ "$name" == .system ]] && continue
-        if [[ -L "$entry" ]]; then
-            resolved="$(readlink -m -- "$entry")"
-            if [[ "$resolved" == "$STORE"/* || "$resolved" == "$OLD_STORE"/* ]] ||
-                { [[ -e "$STORE/$name" ]] && replaceable_link "$entry" "$name"; }; then
-                rm -- "$entry"
-                continue
+# Drop the links earlier installers made in agents' folders. Anything else in
+# them belongs to that agent alone and stays. sync-skills re-links Claude's.
+unlink_managed() {
+    local directory name target resolved
+    for directory in "$HOME/.claude/skills" "${DUPLICATE_DIRS[@]}"; do
+        [[ -d "$directory" && ! -L "$directory" ]] || continue
+        for row in "${rows[@]}"; do
+            name="${row##*$'\t'}"
+            target="$directory/$name"
+            [[ -L "$target" ]] || continue
+            resolved="$(readlink -m -- "$target")"
+            if [[ "$resolved" == "$STORE/$name" || "$resolved" == "$OLD_STORE/$name" ]] ||
+                replaceable_link "$target" "$name"; then
+                rm -- "$target"
             fi
-        fi
-        if [[ -e "$STORE/$name" || -L "$STORE/$name" ]]; then
-            mkdir -p "$BACKUP_DIR/${directory#"$HOME"/}"
-            mv -- "$entry" "$BACKUP_DIR/${directory#"$HOME"/}/$name"
-            log backup "$entry ($STORE/$name already exists)"
-        elif [[ -L "$entry" ]]; then
-            ln -s -- "$resolved" "$STORE/$name"
-            rm -- "$entry"
-            log moved "$entry to $STORE"
-        else
-            mv -- "$entry" "$STORE/$name"
-            log moved "$entry to $STORE"
-        fi
+        done
     done
-}
-
-# Leave every agent looking at the one folder.
-share_store() {
-    local directory
-    mkdir -p "$STORE" "$(dirname "$CLAUDE_SKILLS")"
-    shopt -s nullglob dotglob
-    for directory in "$CLAUDE_SKILLS" "${DUPLICATE_DIRS[@]}"; do
-        if [[ -L "$directory" ]]; then
-            [[ "$(realpath -m -- "$directory")" == "$(realpath -m -- "$STORE")" ]] ||
-                log skip "$directory links to $(readlink -- "$directory")"
-        elif [[ -d "$directory" && "$(realpath -m -- "$directory")" != "$(realpath -m -- "$STORE")" ]]; then
-            drain "$directory"
-            rmdir -- "$directory" 2>/dev/null || true
-        fi
-    done
-    shopt -u nullglob dotglob
-    for directory in "${DUPLICATE_DIRS[@]}"; do
-        [[ -L "$directory" && "$(realpath -m -- "$directory")" == "$(realpath -m -- "$STORE")" ]] &&
-            rm -- "$directory"
-    done
-    if [[ ! -e "$CLAUDE_SKILLS" && ! -L "$CLAUDE_SKILLS" ]]; then
-        ln -s -- "$STORE" "$CLAUDE_SKILLS"
-        log link "$CLAUDE_SKILLS -> $STORE"
-    elif [[ ! -L "$CLAUDE_SKILLS" ]]; then
-        warn warn "$CLAUDE_SKILLS could not be emptied; Claude Code will not see $STORE"
-    fi
 }
 
 # Pi and OMP discover ~/.agents/skills directly. Retire only our duplicate links.
@@ -227,7 +185,7 @@ retire_native_links() {
     done
 }
 
-share_store
+unlink_managed
 
 failed=()
 for row in "${rows[@]}"; do
@@ -279,6 +237,7 @@ for row in "${rows[@]}"; do
     rm -rf -- "$OLD_STORE/$name"
 done
 rmdir -- "$OLD_STORE" 2>/dev/null || true
+"$ROOT/dotfiles/local-bin/sync-skills"
 
 if ((${#failed[@]})); then
     warn error "skills not installed: ${failed[*]}"

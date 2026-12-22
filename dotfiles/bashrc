@@ -89,3 +89,6 @@ export PATH
 unset -f _mdc_path_prepend
 
 [[ -r "$HOME/.config/mint-dev-config/private.env" ]] && source "$HOME/.config/mint-dev-config/private.env"
+
+# Claude Code's skills folder is for Claude only; shared skills are in ~/.agents/skills.
+export OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1
