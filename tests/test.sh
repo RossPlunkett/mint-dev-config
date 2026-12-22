@@ -123,6 +123,21 @@ mkdir -p "$home/dev/csoundfreak" "$work/project"
 [[ "$(cat "$work/pwd")" == "$work/project" ]] || fail 'interactive shell changes project directory'
 pass 'interactive shell preserves project directory'
 
+# Project clones start on dev where the repository has one, else on its default branch.
+clones="$work/clones"
+mkdir -p "$clones/root/manifests" "$clones/home"
+for repo in with-dev without-dev; do
+    git init -q -b main "$clones/$repo"
+    git -C "$clones/$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+done
+git -C "$clones/with-dev" branch dev
+git -C "$clones/without-dev" branch feature/dev
+printf 'ross\ta\t%s\ndev\tb\t%s\n' "$clones/with-dev" "$clones/without-dev" >"$clones/root/manifests/repositories.tsv"
+HOME="$clones/home" ROOT="$clones/root" bash -euo pipefail -c '. "$1"; clone_projects' _ "$ROOT/lib/install.sh" >/dev/null 2>&1
+[[ "$(git -C "$clones/home/dev/ross-o-fone/a" branch --show-current)" == dev ]] || fail 'dev branch not checked out'
+[[ "$(git -C "$clones/home/dev/b" branch --show-current)" == main ]] || fail 'repository without dev not on main'
+pass 'project clones prefer dev and fall back to main'
+
 if command -v i3 >/dev/null 2>&1; then
     parser_output="$(i3 -C -c "$ROOT/dotfiles/i3/config" 2>&1)" || fail 'i3 configuration rejected'
     [[ "$parser_output" != *'ERROR: CONFIG:'* ]] || fail 'i3 configuration rejected'

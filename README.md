@@ -15,7 +15,7 @@ cd ~/mint-dev-config
 ./bootstrap.sh --with-projects
 ```
 
-`--with-projects` checks out the Ross-o-Fone client, server, Sauce and drift-native under `~/dev/ross-o-fone`. Use `--skip-build` to clone without running project dependency installs, the initial JUCE desktop build or the Wicked Engine build. Private checkouts are deferred until GitHub CLI authentication is ready; finish [AUTH_CHECKLIST.md](AUTH_CHECKLIST.md), then rerun bootstrap.
+`--with-projects` checks out csoundfreak, the Ross-o-Fone server, Sauce, drift-native, drift, drift-reference, lore and life-sauce under `~/dev/ross-o-fone`, and new-agent-office under `~/dev`. Each clone starts on its `dev` branch where the repository has one, and on `main` otherwise; existing checkouts keep their branch. Use `--skip-build` to clone without running project dependency installs, the initial JUCE desktop build or the Wicked Engine build. Private checkouts are deferred until GitHub CLI authentication is ready; finish [AUTH_CHECKLIST.md](AUTH_CHECKLIST.md), then rerun bootstrap.
 
 Existing configuration is backed up under `~/.config-backups` before repository links replace it. Repeat runs are supported. This is an installation recipe, not an uninstaller: excluding a tool does not remove an independently installed copy or its data from an existing machine.
 

@@ -15,7 +15,7 @@ Configure a Linux Mint 22.3 + i3 development workstation.
 
 Options:
   --dry-run        Print intended actions without changing the machine
-  --with-projects  Clone Ross-o-Fone and Sauce repositories
+  --with-projects  Clone the project repositories (dev branch if present)
   --skip-build     Clone projects but skip npm/JUCE bootstrap builds
   -h, --help       Show this help
 EOF

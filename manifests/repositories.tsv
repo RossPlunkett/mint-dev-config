@@ -1,6 +1,11 @@
 # group<TAB>directory<TAB>clone URL
+# ross clones under ~/dev/ross-o-fone, dev under ~/dev. Each starts on dev if it has one, else main.
 ross	csoundfreak	https://github.com/RossPlunkett/csoundfreak.git
 ross	ross-o-fone-server	https://github.com/RossPlunkett/ross-o-fone-server.git
 ross	Sauce	https://github.com/RossPlunkett/Sauce.git
-
 ross	drift-native	https://github.com/RossPlunkett/drift-native.git
+ross	drift	https://github.com/RossPlunkett/drift.git
+ross	drift-reference	https://github.com/RossPlunkett/drift-reference.git
+ross	lore	https://github.com/RossPlunkett/lore.git
+ross	life-sauce	https://github.com/RossPlunkett/life-sauce.git
+dev	new-agent-office	https://github.com/RossPlunkett/new-agent-office.git

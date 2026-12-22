@@ -95,11 +95,12 @@ install_editor_and_skills() {
 }
 
 clone_projects() {
-    local group directory url destination root
+    local group directory url destination root dev_ref branch
     while IFS=$'\t' read -r group directory url; do
         [[ "$group" == \#* || -z "$group" ]] && continue
         case "$group" in
             ross) root="$HOME/dev/ross-o-fone" ;;
+            dev) root="$HOME/dev" ;;
             *) printf 'Unknown repository group: %s\n' "$group" >&2; return 1 ;;
         esac
         destination="$root/$directory"
@@ -110,7 +111,12 @@ clone_projects() {
             printf 'Refusing to replace existing path: %s\n' "$destination" >&2
             return 1
         else
-            git clone "$url" "$destination"
+            # Start on dev where the repository has one, else its default branch. Ask
+            # first, so a failed lookup stops here instead of silently cloning main.
+            dev_ref="$(git ls-remote "$url" refs/heads/dev </dev/null)"
+            branch=()
+            [[ -z "$dev_ref" ]] || branch=(--branch dev)
+            git clone "${branch[@]}" "$url" "$destination" </dev/null
         fi
     done <"$ROOT/manifests/repositories.tsv"
 }
