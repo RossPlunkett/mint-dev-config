@@ -4,6 +4,8 @@ Rebuild this development environment on **Linux Mint 22.3 or 27, x86-64**, with 
 
 ## Install
 
+**For a new laptop with an Agent Office, follow [A new machine with an Agent Office](#a-new-machine-with-an-agent-office).** The rest of this section is about the workstation itself.
+
 Start with a normal Mint 22.3 or 27 installation (Cinnamon edition) and internet access. Install Git, then clone this repository:
 
 ```bash
@@ -20,6 +22,38 @@ cd ~/mint-dev-config
 Existing configuration is backed up under `~/.config-backups` before repository links replace it. Repeat runs are supported. This is an installation recipe, not an uninstaller: excluding a tool does not remove an independently installed copy or its data from an existing machine.
 
 Log out and select **i3** at the login screen. Log out or reboot after Docker group changes. Run `./doctor.sh` from an interactive terminal after setup.
+
+### A new machine with an Agent Office
+
+In this order:
+
+1. Write Linux Mint 27, Cinnamon edition, to a USB stick. Start the laptop from it and install Mint. Give each laptop its own computer name: it becomes the name of its office, unless you type another.
+2. Connect it to the internet, open a terminal, and type:
+
+   ```bash
+   sudo apt-get update
+   sudo apt-get install -y git
+   git clone https://github.com/rossplunkett/mint-dev-config.git ~/mint-dev-config
+   cd ~/mint-dev-config
+   ./bootstrap.sh
+   ```
+
+3. Restart the laptop. At the login screen choose **i3**, **bspwm** or plain **Cinnamon**, not Cinnamon (Wayland).
+4. Open a terminal and sign in to Claude, whose agents work in the office: `claude auth login`
+5. Type `agent-office setup`. First it asks everything:
+   - your GitHub sign-in, in the browser;
+   - a name for the office;
+   - this laptop's own password, to install things;
+   - your Tailscale sign-in, by a link, with the account your other machines use;
+   - a password for the office, twice.
+
+   Then it says "That is all I need from you" and works alone. It ends with the office's address and with what is left to do, if anything.
+6. Open the address and sign in with the office's password. Say hello to the agent on the Intake floor. It asks you a few questions, and then you can put agents to work.
+7. At https://login.tailscale.com/admin/machines choose **Disable key expiry** from the laptop's menu, or it drops out after some months.
+
+If `setup` stops, or you stop it, type `agent-office setup` again. It goes on where it was and does nothing twice.
+
+What it does: it clones and builds the office's `dev` branch in `~/agent-office-<name>`, makes the private repository `agent-office-data-<name>` beside your other offices' data, adds the office to your list of offices, starts it, turns on its voice if one of your offices makes the voices, and looks whether the offices that are on are linked. The machine's own settings are in `~/.config/mint-dev-config/office`, outside this repository. An agent cannot run it.
 
 ### Mint 22.3 and 27
 
@@ -121,7 +155,7 @@ A third login session, **bspwm**, sits beside Cinnamon and i3 without touching e
 With Num Lock on, the number pad belongs to the Agent Office, in every program: hold `.` and talk. With Num Lock off, the program in front has it. **Super+N** (`num-lock`, in bspwm and i3) switches Num Lock, for keyboards without the key, and a notification says who has the number pad now.
 
 - `scripts/install-voice-keys.sh` turns it on where an installed office has voice on (its own `agent-office voice keys on`), and changes nothing elsewhere. Bootstrap runs it, and so do `agent-office install` and `office-5379 install`. An office kept somewhere else: `./scripts/install-voice-keys.sh <checkout> <the folder it was started in>`.
-- On a new machine the office comes after bootstrap: turn its voice on (`agent-office voice on`), then run the script, or `agent-office voice keys on`, in a terminal on the desktop. `agent-office voice keys off` undoes it.
+- On a new machine `agent-office setup` turns the voice and the number pad on, when one of your offices makes the voices. By hand: `agent-office voice on`, then `agent-office voice keys on` in a terminal on the desktop. `agent-office voice keys off` undoes it.
 - In an office that hosts the voices it starts and stops with the office, not with the desktop.
 - It needs X11 (on Mint 27, any session but Cinnamon (Wayland)) and `python3-xlib`, which bootstrap installs.
 
@@ -164,7 +198,7 @@ This records a local marker at `~/.config/mint-dev-config/blender-software-rende
 
 ## Agent Office program
 
-`dotfiles/local-bin/agent-office` (linked to `~/.local/bin/agent-office` by `install-config.sh`) runs the office in `~/dev/new-agent-office`'s fork on this machine from the command line: `agent-office install` clones and builds the office into the machine's install clone and installs the worker tools (asks for sudo); `update` fast-forwards that clone to origin's `dev` (switching an older clone off `main`, forward only), rebuilds and restarts it if it was running; `start` (or `run`) starts it in the background; `stop` (or `exit`, `quit`) stops it and its agents, saved work kept; `status` and `logs [-f]` show it; `voice ...` is the office's own voice command. The port, install clone, office data and branch belong to the machine: the table in the script is keyed by the DMI product, so the ThinkPad X230 runs on port 4700 from `~/agent-office-x230`, and the Alienware m15 R3 (`masterpad`) on port 5000 from `~/agent-office-masterpad`, with its state in `~/.agent-office-masterpad` and its floors in `~/office-masterpad/floors`. An office started by hand from that clone is found and stopped too, and nothing else is ever signalled. `tests/test-agent-office.sh` covers the failure paths without touching a running office.
+`dotfiles/local-bin/agent-office` (linked to `~/.local/bin/agent-office` by `install-config.sh`) runs the office in `~/dev/new-agent-office`'s fork on this machine from the command line: `agent-office install` clones and builds the office into the machine's install clone and installs the worker tools (asks for sudo); `update` fast-forwards that clone to origin's `dev` (switching an older clone off `main`, forward only), rebuilds and restarts it if it was running; `start` (or `run`) starts it in the background; `stop` (or `exit`, `quit`) stops it and its agents, saved work kept; `status` and `logs [-f]` show it; `voice ...` is the office's own voice command. The port, install clone, office data and branch belong to the machine: a machine made with [`agent-office setup`](#a-new-machine-with-an-agent-office) has them in `~/.config/mint-dev-config/office`, runs on port 5100 or the next free one, and works as masterpad does below. For the two from before, the table in the script is keyed by the DMI product, so the ThinkPad X230 runs on port 4700 from `~/agent-office-x230`, and the Alienware m15 R3 (`masterpad`) on port 5000 from `~/agent-office-masterpad`, with its state in `~/.agent-office-masterpad` and its floors in `~/office-masterpad/floors`. An office started by hand from that clone is found and stopped too, and nothing else is ever signalled. `tests/test-agent-office.sh` covers the failure paths without touching a running office.
 
 - `agent-office password` sets the password the office is signed in to with, as `office-5379 password` does. On masterpad the office does not start without one.
 - **Tailscale.** The offices link over Tailscale only, and an office is opened from this machine and from your own Tailscale, not from the LAN or any other network. `agent-office tailscale` (`office-5379 tailscale`; without an office `scripts/install-tailscale.sh`) sets it up once per machine: started at boot, signed in under the office's name with SSH, this user may ask it things without sudo, and the office's page on `https://<machine>.<your tailnet>.ts.net` where the account allows certificates. It ends with the one thing to do on the web: switch off the machine's key expiry, or it drops out after some months. `status` and `./doctor.sh` say what is wrong with it and the command that puts it right. It never opens anything to the internet.

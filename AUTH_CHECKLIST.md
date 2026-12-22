@@ -2,6 +2,8 @@
 
 **Guided version:** sign in to Claude Code (`claude auth login`), run `claude`, and type `/setup-machine`. It walks through every sign-in one step at a time; say done or skip.
 
+**A new laptop with an Agent Office** needs only the steps in the README, [A new machine with an Agent Office](README.md#a-new-machine-with-an-agent-office): `agent-office setup` asks for GitHub and Tailscale itself. The rest of this list can wait.
+
 The bootstrap records software and portable preferences, not application login state. Bash can load private environment values from `~/.config/mint-dev-config/private.env`, outside the repository. Keep that file mode `0600`; never reproduce its values in logs or documentation.
 
 ## Remote access prerequisite
