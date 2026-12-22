@@ -257,7 +257,7 @@ PY
 commits() { git --git-dir "$WORK/hub/codex.git" rev-list --count main; }
 
 machine; listed attic 5104 off
-setup $'Name=\ninstalled again?=yes\n[sudo] password: =mine\nPress Enter when it is gone=\nnew office password=long enough\nagain:=long enough' || fail 'a computer installed again does not get its office back:'
+setup $'Name=\ninstalled again?=yes\n[sudo] password: =mine\nPress Enter when you are done=\nnew office password=long enough\nagain:=long enough' || fail 'a computer installed again does not get its office back:'
 says 'The office attic is running.'
 [[ "$(offices)" == 'x230 studio attic' && "$(commits)" == 2 ]] || fail "the list was changed: $(offices)"
 [[ "$(ls "$WORK/hub")" == $'agent-office-data-attic\ncodex.git\noffice' && "$(cat "$WORK/hub/agent-office-data-attic")" == 'Agent Office data (made by the computer before)' ]] \
@@ -272,20 +272,22 @@ pass 'a computer installed again takes its name back, with the repository and th
 machine; listed attic 5104 off
 # Its old self was not removed there, so Tailscale gives it another name.
 sed -i 's/"DNSName": "attic.fixture/"DNSName": "attic-1.fixture/; s/\("attic": {"DNSName": "attic\)-1/\1/' "$WORK/signed-in"
-setup $'Name=\ninstalled again?=yes\n[sudo] password: =mine\nPress Enter when it is gone=\nnew office password=long enough\nagain:=long enough' || fail 'a computer that Tailscale calls attic-1:'
+setup $'Name=\ninstalled again?=yes\n[sudo] password: =mine\nPress Enter when you are done=\nnew office password=long enough\nagain:=long enough' || fail 'a computer that Tailscale calls attic-1:'
 says 'choose Remove from its menu'; says 'The office attic is running.'; says 'Tailscale calls this computer attic-1'
+# Removed there only when it is not connected: a connected one is another computer, which would be cut off.
+[[ "$(grep -c 'is not connected' "$WORK/screen")" == 2 ]] || fail 'it says to remove a computer there without looking whether it is connected:'
 grep -q '^node bin/agent-office.js join attic .*--tailscale-hostname attic-1' "$WORK/calls" || fail 'the list is not told what Tailscale calls it'
 setup '' || fail 'attic-1 run again:'
 [[ "$(cat "$WORK/screen")" != *'calls this computer'* ]] || fail 'it says so a second time:'
 pass 'with its old self still on Tailscale it works under the name it got there, and says once how to rename it'
 
 machine; echo 'Agent Office data (made before the disk was wiped)' >"$WORK/hub/agent-office-data-attic"
-setup $'Name=\ninstalled again?=yes\n[sudo] password: =mine\nPress Enter when it is gone=\nnew office password=long enough\nagain:=long enough' || fail 'installed again after a setup that stopped halfway:'
+setup $'Name=\ninstalled again?=yes\n[sudo] password: =mine\nPress Enter when you are done=\nnew office password=long enough\nagain:=long enough' || fail 'installed again after a setup that stopped halfway:'
 works 'installed again after a setup that stopped halfway'
 [[ "$(cat "$WORK/hub/agent-office-data-attic")" == *'before the disk was wiped)' ]] || fail 'its repository was made again'
 machine; echo 'Agent Office data (another)' >"$WORK/hub/agent-office-data-attic"
 sed -i 's/"Peer": {/"Peer": {"z": {"DNSName": "attic.fixture.ts.net.", "UserID": 1, "Online": true, "TailscaleIPs": ["100.64.0.9"]},/; s/"Self": {"DNSName": "attic\./"Self": {"DNSName": "attic-1./' "$WORK/signed-in"
-setup $'Name=\ninstalled again?=yes\n[sudo] password: =mine\nPress Enter when it is gone=\nName=cellar\n[sudo] password: =mine\nnew office password=long enough\nagain:=long enough' || fail 'the data of a computer that is on:'
+setup $'Name=\ninstalled again?=yes\n[sudo] password: =mine\nPress Enter when you are done=\nName=cellar\n[sudo] password: =mine\nnew office password=long enough\nagain:=long enough' || fail 'the data of a computer that is on:'
 says 'The office attic is on, on another computer'; says 'The office cellar is running.'
 pass 'saved data without an office in the list is taken only on a yes, and never from a computer that is on'
 
@@ -300,8 +302,9 @@ says 'attic is taken'; says 'The office cellar is running.'
 [[ "$(cat "$WORK/screen")" != *'installed again?'* ]] || fail 'it asked to take over an office that is on'
 grep -qx 'repo=Me/agent-office-data-cellar' "$WORK/home/.config/mint-dev-config/office" && [[ -e "$WORK/hub/agent-office-data-cellar" ]] || fail 'the new office got the data of the one that is on'
 machine; listed attic 5104 on
-setup $'Name=\ninstalled again?=yes\n[sudo] password: =mine\nPress Enter when it is gone=\nnew office password=long enough\nagain:=long enough\nName=cellar\n[sudo] password: =mine\nnew office password=long enough\nagain:=long enough' || fail 'an office that turns out to be on:'
+setup $'Name=\ninstalled again?=yes\n[sudo] password: =mine\nPress Enter when you are done=\nnew office password=long enough\nagain:=long enough\nName=cellar\n[sudo] password: =mine\nnew office password=long enough\nagain:=long enough' || fail 'an office that turns out to be on:'
 says 'The office attic is on, on another computer'; says 'The office cellar is running.'
+[[ "$(cat "$WORK/screen")" != *'it is off'* ]] || fail 'before this computer is on Tailscale it says the other is off:'
 [[ "$(offices)" == 'x230 studio attic cellar' && ! -e "$WORK/on/agent-office-attic.service" ]] || fail 'an office that is on was taken over'
 pass 'an office that is on is never taken over'
 

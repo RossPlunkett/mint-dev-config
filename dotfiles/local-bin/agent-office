@@ -553,7 +553,8 @@ setup_name() {
     why="$(why_not_name "$name")"
     [[ -n "$why" ]] || break
     if was="$(was_before "$name")"; then
-      read -r -p "There is an office $name already, and it is off. Is this its computer, installed again? (yes/no): " yes || die "nothing was changed"
+      # Whether it is off is known only once this computer is on Tailscale (checked there), so it isn't said here.
+      read -r -p "There is an office $name already. Is this its computer, installed again? (yes/no): " yes || die "nothing was changed"
       [[ ! "$yes" =~ ^[Yy] ]] || break
       was=''
       say "Choose another name."
@@ -717,8 +718,9 @@ cmd_setup() {
     say "" "Tailscale connects your offices."
     if [[ "$(own again)" == yes ]]; then
       say "It may still list this computer from before it was installed again. Open $MACHINES_PAGE" \
-        "If $MACHINE is there, choose Remove from its menu (•••). Then this computer gets the name $MACHINE back."
-      read -r -p "Press Enter when it is gone: " _ || die "nothing more was done. $AGAIN"
+        "If $MACHINE is there and is not connected, choose Remove from its menu (•••). Then this computer gets the name $MACHINE back." \
+        "If it is connected, it is another computer: leave it."
+      read -r -p "Press Enter when you are done: " _ || die "nothing more was done. $AGAIN"
     fi
     # What stays wrong is said at the end.
     if "$SCRIPTS/install-tailscale.sh" --me "$MACHINE" --port "$PORT"; then keep tailscale yes; fi
@@ -762,7 +764,7 @@ cmd_setup() {
   else NOTES+=("Tailscale is not on, so this office is linked to no other. Type: agent-office tailscale"); fi
   called="$(tailscale_check --called)"
   if [[ "$called" =~ ^"$MACHINE"-[0-9]+$ && -z "$(own called)" ]]; then
-    NOTES+=("Tailscale calls this computer $called, because another $MACHINE is still in its list. Everything works. To rename it, open $MACHINES_PAGE, remove the old $MACHINE, and choose Edit machine name from the menu (•••) of $called. Then type: agent-office setup")
+    NOTES+=("Tailscale calls this computer $called, because another $MACHINE is still in its list. Everything works. To rename it, open $MACHINES_PAGE, and if the other $MACHINE there is not connected, remove it and choose Edit machine name from the menu (•••) of $called. Then type: agent-office setup. If it is connected, it is another computer: leave both as they are.")
     keep called "$called"
   fi
   if tailscale_check --expires; then
