@@ -1,10 +1,10 @@
 # Mint development workstation
 
-Rebuild this development environment on **Linux Mint 22.3, x86-64**, with **i3 as the daily-driver session**. Keep Cinnamon installed as a fallback: the bootstrap adds i3 without removing Cinnamon or changing the login manager's session selection.
+Rebuild this development environment on **Linux Mint 22.3 or 27, x86-64**, with **i3 as the daily-driver session**. Keep Cinnamon installed as a fallback: the bootstrap adds i3 without removing Cinnamon or changing the login manager's session selection.
 
 ## Install
 
-Start with a normal Mint 22.3 installation and internet access. Install Git, then clone this repository:
+Start with a normal Mint 22.3 or 27 installation (Cinnamon edition) and internet access. Install Git, then clone this repository:
 
 ```bash
 sudo apt-get update
@@ -20,6 +20,18 @@ cd ~/mint-dev-config
 Existing configuration is backed up under `~/.config-backups` before repository links replace it. Repeat runs are supported. This is an installation recipe, not an uninstaller: excluding a tool does not remove an independently installed copy or its data from an existing machine.
 
 Log out and select **i3** at the login screen. Log out or reboot after Docker group changes. Run `./doctor.sh` from an interactive terminal after setup.
+
+### Mint 22.3 and 27
+
+| | Mint 22.3 "Zena" | Mint 27 "Adrien" |
+| --- | --- | --- |
+| Built on | Ubuntu 24.04, `noble` | Ubuntu 26.04, `resolute` |
+| Python | 3.12 | 3.14 (the voice parts keep 3.12, through uv) |
+| Java (`default-jdk`) | 21 | 25 |
+| PipeWire, WirePlumber | 1.0, 0.4 | 1.6, 0.5 |
+| X11 desktops, LightDM | yes | yes, beside a new **Cinnamon (Wayland)** session |
+
+`lib/release.sh` is the one place that lists the supported releases. Bootstrap refuses every other one before it changes anything: older and later Mint releases (27.1 too, until it is added there), LMDE, and Ubuntu itself. Both releases use the same `manifests/apt.txt`, whose names all exist in both; the Docker and Tailscale repositories follow the release. On Mint 27, choose **i3**, **bspwm** or plain **Cinnamon** at the login screen: the number pad, dictation's typing and the window shortcuts need X11, and do not work in Cinnamon (Wayland).
 
 ## Recorded software
 
@@ -89,8 +101,8 @@ A third login session, **bspwm**, sits beside Cinnamon and i3 without touching e
 - **Wallpapers:** `Super+B`/`Super+Shift+B` step through the current rice's wallpapers, `Super+Alt+B` picks one, or scroll on the rice name. Each rice remembers its last wallpaper.
 - **Neovim:** `RICE_NVIM` is set only in this session, so the colorscheme follows the rice there and nowhere else. RossPlunkett/nvim's `init.lua` loads the hook.
 - **Wallpaper images** are Omarchy's artwork and stay out of Git: `manifests/wallpapers.tsv` pins each to an Omarchy commit and `scripts/install-rice.sh` downloads and scales them.
-- **picom v13** is built from source into `~/.local/bin` by `scripts/install-picom.sh`; Mint's v10 has no animations.
-- **kitty** comes from kitty's own installer into `~/.local/kitty.app` (`scripts/install-kitty.sh`); Mint's 0.32 sends Backspace twice in Pi.
+- **picom v13** is built from source into `~/.local/bin` by `scripts/install-picom.sh`; Mint 22.3's v10 has no animations, and 27's v12.5 is not the version the templates are written for.
+- **kitty** comes from kitty's own installer into `~/.local/kitty.app` (`scripts/install-kitty.sh`); Mint 22.3's 0.32 sends Backspace twice in Pi, and both releases get the same current kitty.
 - Rendered files (`~/.config/rice/current/`) and display layouts stay local. Put xrandr lines for a particular desk in `~/.config/bspwm/local.sh`, which `bspwmrc` sources when present.
 - To add a rice, create `dotfiles/rice/themes/NAME/theme.env` with the same keys as the others and list its wallpapers in the manifest.
 
@@ -109,7 +121,7 @@ With Num Lock on, the number pad belongs to the Agent Office, in every program: 
 
 - `scripts/install-voice-keys.sh` turns it on where an installed office has voice on (its own `agent-office voice keys on`), and changes nothing elsewhere. Bootstrap runs it, and so do `agent-office install` and `office-5379 install`. An office kept somewhere else: `./scripts/install-voice-keys.sh <checkout> <the folder it was started in>`.
 - On a new machine the office comes after bootstrap: turn its voice on (`agent-office voice on`), then run the script, or `agent-office voice keys on`, in a terminal on the desktop. `agent-office voice keys off` undoes it.
-- It needs X11 and `python3-xlib`, which bootstrap installs.
+- It needs X11 (on Mint 27, any session but Cinnamon (Wayland)) and `python3-xlib`, which bootstrap installs.
 
 ## Low-latency audio
 
@@ -157,7 +169,7 @@ Private environment values belong in `~/.config/mint-dev-config/private.env`, ou
 
 ## Remote setup over Tailscale
 
-The new machine must first have Mint 22.3 installed, join the Tailnet, and expose an approved SSH login with sudo access. Tailnet membership alone does not provide a shell. Follow [AUTH_CHECKLIST.md](AUTH_CHECKLIST.md) for SSH or Tailscale SSH and per-machine authentication. No login state from this workstation is needed for bootstrap. Session selection and actual graphical bindings still need checking on the new machine.
+The new machine must first have Mint 22.3 or 27 installed, join the Tailnet, and expose an approved SSH login with sudo access. Tailnet membership alone does not provide a shell. Follow [AUTH_CHECKLIST.md](AUTH_CHECKLIST.md) for SSH or Tailscale SSH and per-machine authentication. No login state from this workstation is needed for bootstrap. Session selection and actual graphical bindings still need checking on the new machine.
 
 ## Maintenance and verification
 
@@ -167,8 +179,8 @@ Pull and rerun bootstrap to apply selected tools and configuration. Existing pro
 ./tests/test.sh
 ./tests/test-pi.sh
 node tests/test-pi-extensions.mjs  # requires installed Pi peers; no model calls
-bash -n bootstrap.sh doctor.sh install-config.sh lib/install.sh scripts/*.sh tests/test.sh
+bash -n bootstrap.sh doctor.sh install-config.sh lib/*.sh scripts/*.sh tests/test.sh
 ./scripts/secret-scan.sh
 ```
 
-Behavior checks exercise dry-run isolation, configuration backup/idempotence, retirement of owned links, shared-skill migration, and shell working-directory preservation. The secret scanner reports matching file names without printing potential secret values; it detects only selected patterns and is not a complete credential audit.
+Behavior checks exercise the accepted Mint releases and what each one installs, dry-run isolation, configuration backup/idempotence, retirement of owned links, shared-skill migration, and shell working-directory preservation. The secret scanner reports matching file names without printing potential secret values; it detects only selected patterns and is not a complete credential audit.
