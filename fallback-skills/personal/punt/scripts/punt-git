@@ -207,6 +207,8 @@ saved() {
 save() {
     local topic="$1" file="$2" now base target source tip status attempt
     [[ -s "$file" ]] || die "no text in $file"
+    # The skill runs it again with --remote; a punt kept now would wait twice.
+    [[ -n "$remote" || "$problem" != several* ]] || die "$problem. Nothing was committed"
     title="$(head -n 1 "$file")"
     [[ "$title" == '# '?* ]] || die "the first line of $file must be a title: # What the task is"
     title="${title#\# }"

@@ -263,8 +263,11 @@ setup remotes
 git -C "$repo" remote rename origin alpha
 git -C "$repo" remote add beta "$remote"
 git -C "$repo" config --unset branch.main.remote
-save "$repo"; says 'NOT pushed'; says '--remote'
+! output="$(cd "$repo" && "$punt" save login "$draft" 2>&1)" || fail 'several remotes were guessed between'
+says '--remote'; says 'Nothing was committed'
+[[ -z "$(own_branch "$repo")" ]] || fail 'a punt was kept although the skill runs it again'
 output="$(cd "$repo" && "$punt" save --remote beta login "$draft")"; says 'remote beta, branch main'
+take "$repo" --remote beta; [[ "$output" != *'Still waiting'* ]] || fail 'the same punt waits twice'
 pass 'several remotes are never guessed between'
 
 # In the middle of a merge, and of a rebase, with conflicts.
