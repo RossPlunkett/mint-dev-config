@@ -73,6 +73,7 @@ Installation phases:
   - GNOME Terminal, i3, CopyQ commands, and portable shell config
   - bspwm rice session: picom v13 built from source, current kitty, 14 switchable rices and their Omarchy wallpapers
   - JetBrains Mono, Monofur, 3270 and HeavyData Nerd Fonts, and Courier Prime
+  - Machine-specific setup from machines/<model>/ (ThinkPad X230: fingerprint login)
 EOF
 
 if ((WITH_PROJECTS)); then
@@ -101,6 +102,7 @@ install_editor_and_skills
 "$ROOT/scripts/install-rice.sh"
 "$ROOT/scripts/install-audio.sh"
 "$ROOT/scripts/install-earlyoom.sh"
+"$ROOT/scripts/install-machine.sh"
 
 if ((WITH_PROJECTS)); then
     if github_access_ready; then

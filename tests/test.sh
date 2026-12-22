@@ -111,6 +111,25 @@ args="$(sh -c '. "$1"; printf %s "$EARLYOOM_ARGS"' _ "$ROOT/dotfiles/earlyoom/ea
 [[ "$args" != *"'"* && "$args" != *'"'* ]] || fail 'earlyoom args carry quotes systemd would pass literally'
 pass 'earlyoom script installs the recorded settings and undoes them'
 
+# Machine setup runs only the matching model's scripts; the X230 fingerprint script needs its reader.
+calls="$work/machine-calls"
+for tool in sudo lsusb; do
+    printf '#!/usr/bin/env bash\nprintf "%s %%s\\n" "$*" >>"%s"\nexit 0\n' "$tool" "$calls" >"$stubs/$tool"
+    chmod +x "$stubs/$tool"
+done
+MACHINE_PRODUCT='Other Box' PATH="$stubs:$PATH" "$ROOT/scripts/install-machine.sh" >/dev/null
+[[ ! -e "$calls" ]] || fail 'machine setup ran on another model'
+MACHINE_PRODUCT='ThinkPad X230' PATH="$stubs:$PATH" "$ROOT/scripts/install-machine.sh" >/dev/null
+grep -q 'lsusb -d 147e:2020' "$calls" || fail 'fingerprint reader not checked'
+grep -q 'sudo pam-auth-update --package --enable fingwit' "$calls" || fail 'Fingwit PAM profile not enabled'
+MACHINE_PRODUCT='ThinkPad X230' PATH="$stubs:$PATH" "$ROOT/scripts/install-machine.sh" --disable >/dev/null
+grep -q 'sudo pam-auth-update --package --disable fingwit' "$calls" || fail 'fingerprint authentication not undone'
+printf '#!/usr/bin/env bash\nexit 1\n' >"$stubs/lsusb"
+: >"$calls"
+MACHINE_PRODUCT='ThinkPad X230' PATH="$stubs:$PATH" "$ROOT/scripts/install-machine.sh" >/dev/null
+! grep -q 'sudo' "$calls" || fail 'fingerprint setup ran without its reader'
+pass 'machine setup applies and undoes X230 fingerprint sudo only on that model with its reader'
+
 before="$(find "$home/.config-backups" -type f -o -type l | sort)"
 HOME="$home" "$ROOT/install-config.sh" --no-dconf >/dev/null
 after="$(find "$home/.config-backups" -type f -o -type l | sort)"

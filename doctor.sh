@@ -74,6 +74,21 @@ else
     failures=$((failures + 1))
 fi
 
+# ThinkPad X230 fingerprint for sudo (machines/thinkpad-x230/fingerprint.sh).
+if [[ "$(cat /sys/class/dmi/id/product_version 2>/dev/null)" == 'ThinkPad X230' ]]; then
+    if grep -q pam_fingwit /etc/pam.d/common-auth 2>/dev/null; then
+        printf 'ok   fingerprint for sudo (Fingwit)\n'
+    else
+        printf 'MISS fingerprint for sudo (machines/thinkpad-x230/fingerprint.sh)\n'
+        failures=$((failures + 1))
+    fi
+    if fprintd-list "$USER" 2>/dev/null | grep -q 'Fingerprints for user'; then
+        printf 'ok   fingerprint enrolled\n'
+    else
+        printf 'info no fingerprint enrolled; run fprintd-enroll\n'
+    fi
+fi
+
 if ((failures)); then
     printf '\nDoctor found %d missing command(s).\n' "$failures" >&2
     exit 1

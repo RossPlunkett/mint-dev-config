@@ -119,6 +119,12 @@ This records a local marker at `~/.config/mint-dev-config/blender-software-rende
 ./scripts/install-blender.sh --hardware-rendering
 ```
 
+## Machine-specific setup
+
+Bootstrap runs `scripts/install-machine.sh`, which runs every script in `machines/<model>/` for the DMI product version (`ThinkPad X230` → `machines/thinkpad-x230/`). Other models do nothing. `--disable` passes through and undoes each script.
+
+**ThinkPad X230 fingerprint for sudo.** The Upek TouchChip reader (`147e:2020`) is already driven by libfprint's `upektc_img` driver; no extra driver is needed. `machines/thinkpad-x230/fingerprint.sh` installs fprintd and Mint's Fingwit and enables the Fingwit PAM profile in place of the plain fprintd one. `sudo` and polkit prompts wait 15 seconds for a swipe, then fall back to the password; SSH never uses the fingerprint. The LightDM login screen deliberately keeps the password (Fingwit's `login-enabled` stays off), because a fingerprint login cannot unlock the GNOME login keyring. i3lock does not handle fingerprint prompts well; type the password there. Enroll a finger by hand with `fprintd-enroll` (or the Fingwit app); `./doctor.sh` reports enrollment. Undo with `./machines/thinkpad-x230/fingerprint.sh --disable`.
+
 ## Agent Office program
 
 `dotfiles/local-bin/agent-office` (linked to `~/.local/bin/agent-office` by `install-config.sh`) runs the office in `~/dev/new-agent-office`'s fork on this machine from the command line: `agent-office install` clones and builds the office into the machine's install clone and installs the worker tools (asks for sudo); `update` fast-forwards that clone to origin's `dev` (switching an older clone off `main`, forward only), rebuilds and restarts it if it was running; `start` (or `run`) starts it in the background; `stop` (or `exit`, `quit`) stops it and its agents, saved work kept; `status` and `logs [-f]` show it. The port, install clone, office data and branch belong to the machine: the table in the script is keyed by the DMI product, so this ThinkPad X230 runs on port 4700 from `~/agent-office-x230`. An office started by hand from that clone is found and stopped too, and nothing else is ever signalled. `tests/test-agent-office.sh` covers the failure paths without touching a running office.
@@ -143,7 +149,7 @@ Pull and rerun bootstrap to apply selected tools and configuration. Existing pro
 ./tests/test.sh
 ./tests/test-pi.sh
 node tests/test-pi-extensions.mjs  # requires installed Pi peers; no model calls
-bash -n bootstrap.sh doctor.sh install-config.sh lib/install.sh scripts/*.sh tests/test.sh
+bash -n bootstrap.sh doctor.sh install-config.sh lib/install.sh scripts/*.sh machines/*/*.sh tests/test.sh
 ./scripts/secret-scan.sh
 ```
 
