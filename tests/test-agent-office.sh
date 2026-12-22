@@ -100,6 +100,11 @@ rm "$work/args"
 "$prog" start >/dev/null
 [[ "$(cat "$work/args")" == *' --host tailnet '* ]] || fail "the office listens elsewhere than here and on Tailscale: $(cat "$work/args")"
 "$prog" stop >/dev/null
+# x230 needs no password: one unlocked keeps to this machine, as the office itself does without --host.
+x230="$HOME/agent-office-x230"
+mkdir -p "$x230/dist/server/server" && touch "$x230/dist/server/server/tailnet-listener.js"
+AGENT_OFFICE_UNLOCKED=1 AGENT_OFFICE_MACHINE=x230 timeout 2 "$prog" serve >/dev/null 2>&1 || true
+[[ "$(cat "$work/args")" == *' --host 127.0.0.1 '* ]] || fail "an unlocked office is open to the tailnet: $(cat "$work/args")"
 ! grep -q voice "$work/calls" || fail 'an office that hosts no voices touched them'
 pass 'the office runs under systemd as masterpad, with its password, never unlocked'
 

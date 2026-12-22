@@ -89,8 +89,13 @@ SCRIPTS="$(dirname "$SELF")/../../scripts"
 # What a version that links over Tailscale only has, as source and built.
 TAILNET=src/server/tailnet-listener.ts TAILNET_BUILT=dist/server/server/tailnet-listener.js
 tailscale_check() { "$SCRIPTS/tailscale-check.py" --me "$MACHINE" --port "$PORT" "$@"; }
-# This machine itself and its Tailscale addresses, nothing else; an older version doesn't know how.
-host_now() { if [[ -f "$INSTALL/$TAILNET_BUILT" ]]; then printf tailnet; else printf '%s' "$OLD_HOST"; fi; }
+# This machine itself and its Tailscale addresses, nothing else; an older version doesn't know how. Unlocked (no sign-in),
+# only this machine: the tailnet would see it without one.
+host_now() {
+  if [[ ! -f "$INSTALL/$TAILNET_BUILT" ]]; then printf '%s' "$OLD_HOST"
+  elif [[ "${AGENT_OFFICE_UNLOCKED:-}" == 1 ]]; then printf 127.0.0.1
+  else printf tailnet; fi
+}
 
 need_machine() {
   [[ -n "${PORT:-}" ]] || die "no office profile for machine '${MACHINE:-unknown}': add it to the table in $0, or set AGENT_OFFICE_MACHINE"

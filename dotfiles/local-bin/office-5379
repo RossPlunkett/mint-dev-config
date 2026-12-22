@@ -107,9 +107,9 @@ start() {
     # The chosen password (office-5379 password). Without it the office generates one, shown once in the log.
     if [[ -s $PASSFILE ]]; then export AGENT_OFFICE_PASSWORD; AGENT_OFFICE_PASSWORD=$(cat "$PASSFILE"); fi
     cd "$INSTALL"
-    # This machine and its Tailscale addresses; an older version keeps to this machine.
+    # This machine and its Tailscale addresses; an older version, or one unlocked (no sign-in), keeps to this machine.
     local host=()
-    [[ ! -f $TAILNET_BUILT ]] || host=(--host tailnet)
+    [[ ! -f $TAILNET_BUILT || ${AGENT_OFFICE_UNLOCKED:-} == 1 ]] || host=(--host tailnet)
     # Own session, so quit stops the office and every worker process it started.
     setsid nohup npm start -- --port "$PORT" ${host[@]+"${host[@]}"} "$@" >>"$LOG" 2>&1 </dev/null &
     echo $! >"$PIDFILE"
