@@ -144,6 +144,10 @@ Bootstrap runs `scripts/install-earlyoom.sh`, which installs `earlyoom`, writes 
 - **Cable and Wi-Fi at once.** `scripts/install-network.sh` (bootstrap runs it) lets each side answer only for its own address. Without it Linux lets the Wi-Fi answer for the cable's address, NetworkManager reports a conflict, and the cable carries nothing. It takes effect the next time the cable is plugged in.
 - **`ssh <machine>`** goes over Tailscale when that machine answers there, whatever network either is on (`dotfiles/ssh/tailnet.conf`, copied by `install-config.sh` and included last in `~/.ssh/config`). Otherwise the router's own name for a machine wins and leads to its ordinary SSH. Machines not on the tailnet are reached as before.
 
+## Low-battery warnings
+
+Bootstrap runs `scripts/install-battery-warn.sh`: a check every minute (`battery-warn.timer`) shows a warning that stays on screen at 15, 10 and 5%, since bspwm has no battery applet. Several batteries count as one. A machine without a battery gets no timer. `--disable` removes it.
+
 ## Per-machine Blender graphics
 
 Blender 5.2 requires newer graphics than Intel HD Graphics 4000 provides: that GPU reports OpenGL 4.2, below the [current Blender requirements](https://www.blender.org/download/requirements/). On felixpad, the default render crashed; Mesa software OpenGL successfully rendered the same scene. Software graphics retain Blender 5.2 compatibility but use CPU resources and can be substantially slower.

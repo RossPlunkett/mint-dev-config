@@ -87,6 +87,45 @@ grep -q 'reset org.cinnamon.settings-daemon.plugins.power sleep-inactive-ac-type
 [[ -e "$work/always-on/.config/mint-dev-config/allow-idle" ]] || fail 'X session locking not restored'
 pass 'always-on script applies and undoes every layer'
 
+# Battery warnings: thresholds fire once each while discharging, re-arm on charge; installer enables the timer.
+bat="$work/power/BAT0" bstate="$work/bat-state" nlog="$work/notify-calls"
+mkdir -p "$bat" "$stubs"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"%s"\n' "$nlog" >"$stubs/notify-send"; chmod +x "$stubs/notify-send"
+# Silent: without a stub every warning above would sound on the real speakers.
+printf '#!/usr/bin/env bash\nexit 0\n' >"$stubs/paplay"; chmod +x "$stubs/paplay"
+check() { echo "$1" >"$bat/capacity"; echo "$2" >"$bat/status"; BATTERY_SYSFS="$work/power" BATTERY_STATE="$bstate" PATH="$stubs:$PATH" "$ROOT/dotfiles/local-bin/battery-warn"; }
+rm -f "$nlog"; check 40 Discharging; [[ ! -s "$nlog" ]] || fail 'battery-warn warned at 40%'
+check 15 Discharging; check 14 Discharging; [[ $(grep -c 'Battery' "$nlog") == 1 ]] || fail 'battery-warn 15% not exactly once'
+check 10 Discharging; [[ $(grep -c 'Battery' "$nlog") == 2 ]] || fail 'battery-warn 10% missing'
+check 5 Discharging; check 4 Discharging; [[ $(grep -c 'NOW' "$nlog") == 2 ]] || fail 'battery-warn does not repeat at 5%'
+check 12 Charging; check 14 Discharging; [[ $(grep -c 'Battery' "$nlog") == 5 ]] || fail 'battery-warn not re-armed after charging'
+# Charged while suspended (never seen charging), and a passing Unknown: warns again / stays quiet.
+check 60 Discharging; check 14 Discharging; [[ $(grep -c 'Battery' "$nlog") == 6 ]] || fail 'battery-warn not re-armed after an unseen charge'
+check 14 Unknown; check 14 Discharging; [[ $(grep -c 'Battery' "$nlog") == 6 ]] || fail 'battery-warn re-armed on Unknown'
+# A notification that fails is retried.
+check 60 Charging
+printf '#!/usr/bin/env bash\nexit 1\n' >"$stubs/notify-fail"; cp "$stubs/notify-send" "$stubs/notify-ok"; cp "$stubs/notify-fail" "$stubs/notify-send"; chmod +x "$stubs/notify-send"
+check 14 Discharging; cp "$stubs/notify-ok" "$stubs/notify-send"; check 14 Discharging
+[[ $(grep -c 'Battery' "$nlog") == 7 ]] || fail 'battery-warn did not retry a failed notification'
+# Two batteries count as one charge: an empty one beside a full one is not an emergency.
+mkdir -p "$work/power/BAT1"; echo 90 >"$work/power/BAT1/capacity"; echo Unknown >"$work/power/BAT1/status"
+check 3 Discharging; [[ $(grep -c 'Battery' "$nlog") == 7 ]] || fail 'battery-warn ignored the second battery'
+rm -rf "$work/power/BAT1"
+# A machine without a battery, or with an empty bay: no warning and no timer.
+before_none=$(grep -c 'Battery' "$nlog")
+mkdir -p "$work/no-power/AC"
+BATTERY_SYSFS="$work/no-power" BATTERY_STATE="$work/no-bat-state" PATH="$stubs:$PATH" "$ROOT/dotfiles/local-bin/battery-warn" || fail 'battery-warn fails without a battery'
+echo 0 >"$bat/present"; check 0 Discharging; rm "$bat/present"
+[[ $(grep -c 'Battery' "$nlog") == "$before_none" ]] || fail 'battery-warn warned without a battery'
+HOME="$work/always-on" BATTERY_SYSFS="$work/no-power" PATH="$stubs:$PATH" "$ROOT/scripts/install-battery-warn.sh" >/dev/null
+[[ ! -e "$work/always-on/.config/systemd/user/battery-warn.timer" ]] || fail 'battery-warn timer installed without a battery'
+HOME="$work/always-on" BATTERY_SYSFS="$work/power" PATH="$stubs:$PATH" "$ROOT/scripts/install-battery-warn.sh" >/dev/null
+cmp "$ROOT/dotfiles/systemd/battery-warn.timer" "$work/always-on/.config/systemd/user/battery-warn.timer" || fail 'battery-warn timer not installed'
+grep -q 'enable --now battery-warn.timer' "$calls" || fail 'battery-warn timer not enabled'
+HOME="$work/always-on" PATH="$stubs:$PATH" "$ROOT/scripts/install-battery-warn.sh" --disable >/dev/null
+[[ ! -e "$work/always-on/.config/systemd/user/battery-warn.timer" ]] || fail 'battery-warn timer not removed'
+pass 'battery-warn thresholds, re-arm and installer'
+
 # The audio script must touch only the group, GRUB drop-in and governor unit, and undo them.
 calls="$work/audio-calls"
 for tool in sudo; do
