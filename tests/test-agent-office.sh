@@ -104,6 +104,8 @@ pass 'stop also stops an office that systemd is about to start again'
 printf '{\n  "mode": "host"\n}\n' >"$data/.agent-office/voice.json"
 "$prog" start >/dev/null
 [[ "$(on)" == "$unit voice-listen.service voice-speak.service " ]] || fail "started with voices, there run: $(on)"
+# An older install, or one moved over from another office, put them in startup.
+grep -qxF -- '--user disable -q voice-speak.service voice-listen.service' "$work/calls" || fail 'the voices still start at boot'
 printf '[Unit]\nConditionPathExists=/another/.agent-office/voice.json\n' >"$HOME/.config/systemd/user/$keys"
 [[ "$("$prog" start)" == *'already running'* && "$(wc -l <"$work/runs")" == 2 ]] || fail 'a second office started'
 [[ ! -e "$work/on/$keys" && "$("$prog" status)" == *"not this office's"* ]] || fail "another office's number pad was taken"

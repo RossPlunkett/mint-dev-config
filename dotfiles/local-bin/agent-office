@@ -135,6 +135,8 @@ voices_start() {
   local units=("${VOICES[@]}") unit
   if own_keys; then units+=("$KEYS"); fi
   desktop_env
+  # An older install, or an office whose voices were moved here, put them in startup: they come with the office now.
+  systemctl --user disable -q "${VOICES[@]}" 2>/dev/null || true
   for unit in "${units[@]}"; do
     systemctl --user reset-failed "$unit" 2>/dev/null || true
     systemctl --user start "$unit" || say "$unit didn't start (journalctl --user -u $unit); the office is fine"
