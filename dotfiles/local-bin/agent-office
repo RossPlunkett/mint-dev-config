@@ -270,8 +270,10 @@ cmd_start() {
       desktop_env
       systemctl --user stop "$UNIT" 2>/dev/null || true
       # Not a unit file: nothing is left of it when it stops, and nothing starts it at boot. The PATH is a terminal's.
+      # One that fails five times in two minutes (its port taken, a broken build) stays down instead of looping hot.
       systemd-run --user --quiet --collect --unit="$UNIT" --description="Agent Office on $MACHINE" \
         -p Restart=on-failure -p RestartSec=5 -p TimeoutStopSec=40 \
+        -p StartLimitIntervalSec=120 -p StartLimitBurst=5 \
         -p StandardOutput="append:$LOG" -p StandardError="append:$LOG" \
         -E PATH="$HOME/.local/bin:$HOME/.opencode/bin:/home/linuxbrew/.linuxbrew/bin:$HOME/.bun/bin:/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin" \
         -E AGENT_OFFICE_MACHINE="$MACHINE" -E AGENT_OFFICE_INSTALL_DIR="$INSTALL" "$SELF" serve 9>&-
@@ -326,8 +328,9 @@ cmd_voice() {
 cmd_password() {
   need_machine
   local first second
-  read -r -s -p "new office password (8+ characters): " first; echo
-  read -r -s -p "again: " second; echo
+  # As typed: spaces at either end are part of it.
+  IFS= read -r -s -p "new office password (8+ characters): " first; echo
+  IFS= read -r -s -p "again: " second; echo
   [[ "$first" == "$second" ]] || die "the two entries differ; nothing changed"
   ((${#first} >= 8)) || die "at least 8 characters; nothing changed"
   mkdir -p "$OFFICE_HOME"

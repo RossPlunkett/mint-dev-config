@@ -73,6 +73,8 @@ if out=$("$prog" start 2>&1); then fail 'an office on the network started withou
 [[ "$out" == *'agent-office password'* && ! -e "$work/runs" ]] || fail "start without a password says: $out"
 if printf 'long enough\nnot the same\n' | "$prog" password >/dev/null 2>&1; then fail 'two different passwords were taken'; fi
 if printf 'short\nshort\n' | "$prog" password >/dev/null 2>&1; then fail 'a short password was taken'; fi
+printf ' spaced out \n spaced out \n' | "$prog" password >/dev/null
+[[ "$(cat "$data/password")" == ' spaced out ' ]] || fail "the password is not kept as typed: '$(cat "$data/password")'"
 printf 'long enough\nlong enough\n' | "$prog" password >/dev/null
 [[ "$(cat "$data/password")" == 'long enough' && "$(stat -c %a "$data/password")" == 600 ]] || fail 'the password is not kept for this user alone'
 pass 'an office on the network does not start before it has a password of its own'
@@ -86,6 +88,7 @@ for want in AGENT_OFFICE_ME=masterpad AGENT_OFFICE_MACHINE=masterpad AGENT_OFFIC
 done
 ! grep -q AGENT_OFFICE_UNLOCKED "$work/env" || fail 'the office runs unlocked'
 ! grep -q 'long enough' "$work/runs" || fail 'the password is on a command line'
+grep -q 'StartLimitBurst=' "$work/runs" || fail 'an office that keeps failing is started again forever'
 "$prog" stop >/dev/null
 [[ -z "$(on)" ]] || fail "after stop there run: $(on)"
 ! grep -q voice "$work/calls" || fail 'an office that hosts no voices touched them'
