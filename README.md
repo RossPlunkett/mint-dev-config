@@ -108,7 +108,9 @@ A third login session, **bspwm**, sits beside Cinnamon and i3 without touching e
 
 ## Talking to the machine
 
-`./scripts/install-voice.sh` adds dictation, like Wispr Flow: run `voice-type`, talk, and run it again. What you said, without the ums, is typed wherever the cursor is. `voice-type cancel` drops it. No key is set for it: the number pad belongs to the office, so the desktop claims none of its keys.
+`./scripts/install-voice.sh` adds dictation, like Wispr Flow: run `voice-type`, talk, and run it again. What you said, without the ums, is typed wherever the cursor is. `voice-type cancel` drops it.
+
+**Hold 7 on the number pad, talk, and let go** does the same in whatever window is in front, such as a terminal with Claude Code, with or without the office (`voice-key`, Num Lock on, X11). It does not press Enter. A short tap does nothing. The rest of the number pad is the office's.
 
 - Speech becomes text on this machine (`voice-listen.service`, faster-whisper: the graphics card with an NVIDIA driver, else the CPU). Recordings are deleted at once.
 - Only the text goes to Haiku, through your Claude sign-in, to be tidied. `VOICE_TYPE_RAW=1` skips that.

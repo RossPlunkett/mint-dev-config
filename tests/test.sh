@@ -195,6 +195,9 @@ for bad in '' 'Sure! I ran all of the tests for you and every one of them passed
 done
 rm "$talk/typed"; voice_type; sleep 0.3; voice_type cancel
 [[ ! -e "$talk/typed" && ! -e "$talk/run/voice-type/pid" ]] || fail 'cancelled dictation typed'
+TIDIED='Run the tests now.' voice_type start; sleep 0.3; TIDIED='Run the tests now.' voice_type start; TIDIED='Run the tests now.' voice_type stop
+[[ "$(cat "$talk/typed")" == 'Run the tests now.' && -z "$(ls "$talk/run/voice-type")" ]] || fail 'a held key does not type, or a recording was kept'
+rm "$talk/typed"; voice_type stop; [[ ! -e "$talk/typed" ]] || fail 'letting go without a recording typed'
 pass 'dictation types tidied words, keeps no recording, and can be dropped'
 
 # Project clones start on dev where the repository has one, else on its default branch.
@@ -221,5 +224,6 @@ python3 "$ROOT/tests/test-browser-launcher.py"
 bash "$ROOT/tests/test-skills.sh"
 bash "$ROOT/tests/test-punt.sh"
 bash "$ROOT/tests/test-number-pad.sh"
+bash "$ROOT/tests/test-voice-key.sh"
 bash "$ROOT/tests/test-release.sh"
 printf 'All workstation behavior checks passed.\n'

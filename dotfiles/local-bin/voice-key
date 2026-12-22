@@ -1,0 +1,98 @@
+#!/usr/bin/python3
+"""Hold 7 on the number pad and talk: what you said is typed into the window in front (voice-type).
+
+Only while Num Lock is on; with it off the program in front has the key. Started with the X11 session by
+~/.config/autostart/voice-key.desktop, which scripts/install-voice.sh puts there. The Agent Office leaves a key alone
+that another program has. Usage: voice-key [key name, such as KP_7]
+"""
+import fcntl
+import os
+import subprocess
+import sys
+import time
+from itertools import combinations
+
+from Xlib import X, XK, display, error
+
+TYPE = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'voice-type')
+# Shorter than this is a slip of the finger.
+SLIP = 0.3
+# Caps Lock changes nothing, nor do Scroll Lock and the third and fifth level locks.
+LOCKS = [0xff14, 0xfe05, 0xfe13]
+
+
+class Key:
+    def __init__(self, name):
+        self.d = display.Display()
+        self.root = self.d.screen().root
+        self.sym = XK.string_to_keysym(name)
+        if not self.sym:
+            sys.exit(f'voice-key: no key is called {name}')
+        self.have = None
+        self.grabbed = False
+
+    def masks(self, syms):
+        codes = {code for sym in syms for code, _ in self.d.keysym_to_keycodes(sym)}
+        return {1 << i for i, row in enumerate(self.d.get_modifier_mapping()) if codes & {c for c in row if c}}
+
+    def take(self):
+        """Grabs the key while Num Lock is on. False where another program has it: tried again later."""
+        numlock = sum(self.masks([XK.XK_Num_Lock]))
+        codes = sorted({code for code, _ in self.d.keysym_to_keycodes(self.sym)})
+        rest = sorted({X.LockMask, *self.masks(LOCKS)} - {numlock})
+        now = (numlock, codes, rest)
+        if now == self.have and self.grabbed:
+            return True
+        for code in (self.have or (0, [], []))[1]:
+            self.root.ungrab_key(code, X.AnyModifier)
+        self.have = now
+        taken = error.CatchError(error.BadAccess)
+        for code in codes if numlock else []:
+            for n in range(len(rest) + 1):
+                for some in combinations(rest, n):
+                    self.root.grab_key(code, numlock | sum(some), False, X.GrabModeAsync, X.GrabModeAsync, onerror=taken)
+        self.d.sync()
+        self.grabbed = bool(numlock and codes) and not taken.get_error()
+        if not self.grabbed:
+            for code in codes:
+                self.root.ungrab_key(code, X.AnyModifier)
+            self.d.sync()
+        return self.grabbed
+
+    def held(self, code):
+        return bool(self.d.query_keymap()[code // 8] & 1 << code % 8)
+
+    def run(self):
+        while not self.take():
+            time.sleep(3)
+        since = None
+        while True:
+            e = self.d.next_event()
+            if e.type == X.MappingNotify:
+                self.d.refresh_keyboard_mapping(e)
+                while not self.take():
+                    time.sleep(3)
+            elif e.type == X.KeyPress and since is None:
+                since = time.monotonic()
+                subprocess.run([TYPE, 'start'])
+            # A key that repeats says it came up each time; the server knows whether it did.
+            elif e.type == X.KeyRelease and since is not None and not self.held(e.detail):
+                # Typing waits for the words: the next press must not wait for that.
+                subprocess.Popen([TYPE, 'stop' if time.monotonic() - since > SLIP else 'cancel'])
+                since = None
+
+
+def main():
+    one = open(os.path.join(os.environ.get('XDG_RUNTIME_DIR', '/tmp'), 'voice-key.lock'), 'w')
+    try:
+        fcntl.flock(one, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        sys.exit('voice-key: already running')
+    try:
+        Key(sys.argv[1] if len(sys.argv) > 1 else 'KP_7').run()
+    except (error.DisplayError, error.ConnectionClosedError) as e:
+        sys.exit(f'voice-key: no X11 desktop: {e}')
+
+
+if __name__ == '__main__':
+    main()

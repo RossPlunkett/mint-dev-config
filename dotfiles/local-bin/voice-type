@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Talk instead of typing. Press the key, talk, press it again: what you said, without the
-# ums, is typed wherever the cursor is. `voice-type` toggles; `voice-type cancel` drops it.
+# ums, is typed wherever the cursor is. `voice-type` toggles; `voice-type cancel` drops it. For a key that is
+# held while you talk (voice-key: 7 on the number pad): `voice-type start` and `voice-type stop`.
 # Speech becomes text on this machine (voice/listen-server.py). Only that text goes to
 # Haiku to be tidied; VOICE_TYPE_RAW=1 skips that and nothing leaves the machine.
 set -euo pipefail
@@ -33,23 +34,31 @@ tidy() {
     printf '%s' "$out"
 }
 
+start() {
+    curl -fsS --max-time 2 "$listen/health" >/dev/null || { say 'The listening service is not running: systemctl --user start voice-listen' 5000; exit 1; }
+    rm -f "$wav"
+    pw-record --rate 16000 --channels 1 --format s16 "$wav" >/dev/null 2>&1 &
+    printf '%s' "$!" >"$pid"
+    say "$1" 60000
+}
+stop() {
+    local text mine
+    finish
+    say 'Writing it down…'
+    # Its own file from here on: the next recording may begin before this one is written down.
+    mine="$(mktemp "$dir/said.XXXXXX")"
+    mv -f "$wav" "$mine"
+    text="$(curl -fsS --max-time 60 -H 'content-type: audio/wav' --data-binary @"$mine" "$listen/transcribe" | python3 -Ic 'import json,sys; print(json.load(sys.stdin)["text"], end="")')" || { rm -f "$mine"; say 'Could not turn that into text' 4000; exit 1; }
+    rm -f "$mine"
+    [[ -n "$text" ]] || { say 'Heard nothing'; exit 0; }
+    printf '%s' "$text" | tidy | xdotool type --clearmodifiers --delay 4 --file -
+}
+
 case "${1:-toggle}" in
-    toggle)
-        if recording; then
-            finish
-            say 'Writing it down…'
-            text="$(curl -fsS --max-time 60 -H 'content-type: audio/wav' --data-binary @"$wav" "$listen/transcribe" | python3 -Ic 'import json,sys; print(json.load(sys.stdin)["text"], end="")')" || { say 'Could not turn that into text' 4000; exit 1; }
-            rm -f "$wav"
-            [[ -n "$text" ]] || { say 'Heard nothing'; exit 0; }
-            printf '%s' "$text" | tidy | xdotool type --clearmodifiers --delay 4 --file -
-        else
-            curl -fsS --max-time 2 "$listen/health" >/dev/null || { say 'The listening service is not running: systemctl --user start voice-listen' 5000; exit 1; }
-            rm -f "$wav"
-            pw-record --rate 16000 --channels 1 --format s16 "$wav" >/dev/null 2>&1 &
-            printf '%s' "$!" >"$pid"
-            say '🎤 Talk. Same key when done.' 60000
-        fi ;;
+    toggle) if recording; then stop; else start '🎤 Talk. Same key when done.'; fi ;;
+    start) if ! recording; then start '🎤 Talk. Let go when done.'; fi ;;
+    stop) if recording; then stop; fi ;;
     cancel) if recording; then finish; rm -f "$wav"; say 'Dropped'; fi ;;
     tidy) tidy ;;
-    *) printf 'Usage: voice-type [toggle|cancel|tidy]\n' >&2; exit 2 ;;
+    *) printf 'Usage: voice-type [toggle|start|stop|cancel|tidy]\n' >&2; exit 2 ;;
 esac
