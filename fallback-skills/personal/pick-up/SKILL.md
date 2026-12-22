@@ -1,6 +1,6 @@
 ---
 name: pick-up
-description: Pick up the newest punt waiting in this repository's temporary-handoffs/ - fetch it, say in one sentence what it is, and go on with that work. Use only when the person says "pick up", "pick it up" or "pick up the punt" (or types /pick-up), never on your own. Not for documents of the `handoff` skill.
+description: Pick up the newest punt waiting in this repository's temporary-handoffs/ - fetch it, say in one sentence what it is, and go on with that work. Use only when that is the whole request: "pick up", "pick it up" or "pick up the punt" (or /pick-up), never on your own, and never for "pick up" inside another request. Not for documents of the `handoff` skill.
 ---
 
 # Pick up
@@ -17,7 +17,7 @@ bash <this skill's folder>/../punt/scripts/punt-git take
 
 It searches every branch, prints the newest waiting punt, and marks it as picked up, so no other session takes it. When the person named one ("pick up the login punt"), add the word: `take login`.
 
-When nothing is waiting, say "No punt is waiting." and stop. When it says that only this machine was searched, say that too.
+When nothing is waiting, say "No punt is waiting." and stop. When none is named like the word, say which are waiting, and stop. When it says that only this machine was searched, say that too.
 
 ## 2. Say what it is
 
@@ -27,7 +27,7 @@ Where you speak aloud, those are the words you say.
 
 ## 3. Get to the work
 
-The punt says which branch and commit hold the work. Get there without disturbing what is here:
+The punt says which branch and commit hold the work. When it says that commits are on a branch of their own, that branch holds the work. Get there without disturbing what is here:
 
 - **The checkout it names is on this machine:** work there. Its uncommitted files are there too.
 - **You are on that branch:** `git fetch`, then `git merge --ff-only` with the remote's. If git refuses, leave the branch as it is and go on from what is here.

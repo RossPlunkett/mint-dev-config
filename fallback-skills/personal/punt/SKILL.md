@@ -1,6 +1,6 @@
 ---
 name: punt
-description: Hand the current task to a new session through the repository - write it down in temporary-handoffs/, commit only that file and push it. Use only when the person says "punt" or "punt this" (or types /punt), never on your own. Not the `handoff` skill, which saves to the system's temporary folder.
+description: Hand the current task to a new session through the repository - write it down in temporary-handoffs/, commit only that file and push it. Use only when the person says "punt" or "punt this" (or types /punt), never on your own, and never for "punt on" something, which means put it off. Not the `handoff` skill, which saves to the system's temporary folder.
 ---
 
 # Punt
