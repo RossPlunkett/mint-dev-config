@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What is wrong with Tailscale on this machine, in words, each with the one command that puts it right.
 
-  tailscale-check.py [--me OFFICE] [--port PORT] [--links | --name | --page | --state]
+  tailscale-check.py [--me OFFICE] [--port PORT] [--links | --name | --page | --state | --expires | --others]
 
 The Agent Offices link over Tailscale and nothing else, so this is what stands between them. The office says the same on
 its page while it runs (new-agent-office, src/server/link/tailscale-trouble.ts).
@@ -11,6 +11,8 @@ its page while it runs (new-agent-office, src/server/link/tailscale-trouble.ts).
   --name     the name this machine should have on Tailscale
   --page     where this office is opened from another machine
   --state    tailscaled's own word: Running, Stopped, NeedsLogin..., or none
+  --expires  nothing; exit 0 when this machine's sign-in runs out one day
+  --others   each other office whose machine is on now, and its address and port
 
 Offices are read from ~/office-codex/codex.json (AGENT_OFFICE_CODEX), where there is one. It changes nothing.
 """
@@ -43,7 +45,7 @@ def main():
     args = argparse.ArgumentParser()
     args.add_argument("--me")
     args.add_argument("--port", type=int)
-    for flag in ("links", "name", "page", "state"):
+    for flag in ("links", "name", "page", "state", "expires", "others"):
         args.add_argument(f"--{flag}", action="store_true")
     args = args.parse_args()
 
@@ -64,6 +66,17 @@ def main():
         return print(name)
     if args.state:
         return print(state or "none")
+    if args.expires:
+        return 0 if me.get("KeyExpiry") else 1
+    others = [o for o in offices if mine and o is not mine]
+    peers = {ALIASES.get(first(p), first(p)): p for p in ((status or {}).get("Peer") or {}).values()}
+    there = {o["name"]: peers.get(ALIASES.get(host(o), host(o))) for o in others}
+    if args.others:
+        for o in others:
+            peer = there[o["name"]] or {}
+            if peer.get("Online") and peer.get("TailscaleIPs"):
+                print(o["name"], f"{peer['TailscaleIPs'][0]}:{o['port']}")
+        return
     served = funnel = None
     if args.port and state == "Running":
         serve = ask("serve", "status", "--json") or {}
@@ -107,9 +120,6 @@ def main():
         if args.me and own and ALIASES.get(own, own) != ALIASES.get(name, name):
             trouble(f"This machine is called {own} on Tailscale, and the other offices look for {name}.",
                     f"sudo tailscale set --hostname={name}   (remove another {name} first, at {MACHINES})")
-        others = [o for o in offices if mine and o is not mine]
-        peers = {ALIASES.get(first(p), first(p)): p for p in (status.get("Peer") or {}).values()}
-        there = {o["name"]: peers.get(ALIASES.get(host(o), host(o))) for o in others}
         if len(others) > 1 and not any(there.values()):
             trouble("None of the other offices is on this machine's Tailscale: it is probably signed in to another account than they are.",
                     f"{up} --force-reauth")

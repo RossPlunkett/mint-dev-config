@@ -121,5 +121,11 @@ fi
 
 # A fresh login may predate these directories; check the newly installed CLIs now.
 export PATH="$HOME/.local/bin:$HOME/.opencode/bin:$PATH"
-"$ROOT/doctor.sh"
+# What it misses may only need the restart or a sign-in: the way on is said all the same.
+missing=0
+"$ROOT/doctor.sh" || missing=$?
 printf '\nMachine-specific sign-in steps: %s/AUTH_CHECKLIST.md\n' "$ROOT"
+if [[ -z "$("$ROOT/dotfiles/local-bin/agent-office" machine)" ]]; then
+    printf '\nFor an Agent Office on this computer: restart it, open a terminal and type\n    agent-office setup\n'
+fi
+exit "$missing"

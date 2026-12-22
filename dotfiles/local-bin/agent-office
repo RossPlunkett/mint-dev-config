@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Agent Office on this machine, from the command line (registered in install-config.sh, so ~/.local/bin/agent-office).
 #
+#   agent-office setup            an office on a new machine, from nothing: asks for a name, the sign-ins and a password,
+#                                 then installs it, adds it to the other offices and starts it. Run it again to go on
+#                                 where it stopped
+#
 #   agent-office install          clone the office into its install directory, build it, put office-tasks on PATH,
 #                                 install the worker tools
 #   agent-office update           fast-forward the install to origin's branch (dev), rebuild, restart it if it was running.
@@ -17,14 +21,16 @@
 #
 #   agent-office tailscale        sign this machine in to Tailscale, over which the offices link, and give the page an
 #                                 https address there (scripts/install-tailscale.sh); once per machine, asks for sudo
-#   agent-office machine          this machine's id in the table below, if it is there
+#   agent-office machine          this machine's id, if it has an office: from its own file or the table below
 #
 # An office that hosts the voices (agent-office voice host) has them with it: the voices, speech to text and the
 # number pad start and stop with the office, here and nowhere else, never at boot or login. Status shows them. Where the
 # office is a unit (masterpad) they also stop when it ends by itself, but not for a crash it is started again from.
 #
-# The port, install directory, state and data belong to the machine, not the program: the table below
-# is keyed by the DMI product ("ThinkPad X230" -> x230, "Alienware m15 R3" -> masterpad), or AGENT_OFFICE_MACHINE names one. An office
+# The port, install directory, state and data belong to the machine, not the program. A machine that was set up with
+# agent-office setup has them in ~/.config/mint-dev-config/office (its name, its port and how far setup came), whatever
+# computer it is. The two from before that are in the table below, by DMI product ("ThinkPad X230" -> x230, "Alienware
+# m15 R3" -> masterpad). AGENT_OFFICE_MACHINE names one of either. An office
 # started by hand from the same install directory is found and stopped too; nothing else is touched,
 # and the development checkout (~/dev/new-agent-office) is never run as an office. On masterpad, where this program is
 # also called office, the office is a unit of systemd's user manager and is started again if it crashes.
@@ -32,14 +38,24 @@
 # Overrides (for tests): AGENT_OFFICE_MACHINE, AGENT_OFFICE_INSTALL_DIR, AGENT_OFFICE_REPO, AGENT_OFFICE_BRANCH.
 set -euo pipefail
 
-say() { printf '%s\n' "$*"; }
+say() { printf '%s\n' "$@"; }
 die() { printf 'agent-office: %s\n' "$*" >&2; exit 1; }
 
 # ---- the machine's office -------------------------------------------------------------------------
 # Each entry: port, the host an office from before Tailscale listened on, install clone, branch, office state (AGENT_OFFICE_HOME), floors' clones, extra flags; UNIT, the
 # systemd user unit it runs as (without one, a background process); NEEDS_PASSWORD=1, no start before one is chosen.
+OWN_FILE="$HOME/.config/mint-dev-config/office"
+own() { sed -n "s/^$1=//p" "$OWN_FILE" 2>/dev/null | tail -n 1; }
+# The other offices look for the name on Tailscale too, so it is a host name.
+NAME_RULE='^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$'
+OWN_NAME="$(own name || true)" OWN_PORT="$(own port || true)"
+if [[ -e "$OWN_FILE" && ! ("$OWN_NAME" =~ $NAME_RULE && "$OWN_PORT" =~ ^[1-9][0-9]{3,4}$) ]]; then
+  die "$OWN_FILE is damaged. It needs a line name=... and a line port=..."
+fi
+
 machine_id() {
   if [[ -n "${AGENT_OFFICE_MACHINE:-}" ]]; then printf '%s' "$AGENT_OFFICE_MACHINE"; return; fi
+  if [[ -n "$OWN_NAME" ]]; then printf '%s' "$OWN_NAME"; return; fi
   # ThinkPads have their name in the version, others in the name.
   case "$(cat /sys/class/dmi/id/product_version /sys/class/dmi/id/product_name 2>/dev/null | tr '[:upper:] \n' '[:lower:]-,' || true)" in
     *thinkpad-x230,*) printf 'x230' ;;
@@ -74,7 +90,20 @@ case "$MACHINE" in
     UNIT=agent-office-masterpad.service
     NEEDS_PASSWORD=1
     ;;
-  *) ;; # no profile: help still works; every other command says so and stops
+  "${OWN_NAME:-/}")
+    PORT="$OWN_PORT"
+    OLD_HOST=127.0.0.1
+    INSTALL="$HOME/agent-office-$MACHINE"
+    BRANCH=dev
+    OFFICE_HOME="$HOME/.agent-office-$MACHINE"
+    PROJECTS="$HOME/office-$MACHINE/floors"
+    # The same name twice: the office then knows a machine without a profile of its own (src/server/machines/generic.ts).
+    EXTRA_ENV=(AGENT_OFFICE_ME="$MACHINE" AGENT_OFFICE_MACHINE="$MACHINE" AGENT_OFFICE_N8N=off)
+    EXTRA_ARGS=(--no-open)
+    UNIT="agent-office-$MACHINE.service"
+    NEEDS_PASSWORD=1
+    ;;
+  *) ;; # no office: help and setup still work; every other command says so and stops
 esac
 # Overrides for tests and unusual installs (the defaults above stay the machine's).
 INSTALL="${AGENT_OFFICE_INSTALL_DIR:-${INSTALL:-}}"
@@ -98,7 +127,7 @@ host_now() {
 }
 
 need_machine() {
-  [[ -n "${PORT:-}" ]] || die "no office profile for machine '${MACHINE:-unknown}': add it to the table in $0, or set AGENT_OFFICE_MACHINE"
+  [[ -n "${PORT:-}" ]] || die "this computer has no office yet. Type: agent-office setup"
   [[ -n "$INSTALL" ]] || die "no install directory for $MACHINE"
   if [[ "$(realpath -m "$INSTALL")" == "$(realpath -m "$DEV_CHECKOUT")" ]]; then
     die "$INSTALL is the development checkout; the office runs from its own install clone"
@@ -237,15 +266,22 @@ voice_keys() {
   "$(dirname "$(readlink -f "$0")")/../../scripts/install-voice-keys.sh" "$INSTALL" "$OFFICE_HOME" || say "the number pad wasn't turned on (see above); the office is fine"
 }
 
-cmd_install() {
-  need_machine
-  ! running || die "the office is running: agent-office stop first, then install (it rebuilds the clone it runs from)"
+# Says by its status whether it worked: setup goes on from there.
+build_office() {
   if [[ ! -d "$INSTALL/.git" ]]; then
     say "==> Cloning $REPO ($BRANCH) into $INSTALL"
-    git clone --branch "$BRANCH" "$REPO" "$INSTALL"
+    # Beside it first: a clone cut off halfway is never taken for the office.
+    rm -rf "$INSTALL.part"
+    git clone --branch "$BRANCH" "$REPO" "$INSTALL.part" && mv -T "$INSTALL.part" "$INSTALL" || return 1
   fi
   say "==> Building the office in $INSTALL"
   (cd "$INSTALL" && npm ci --no-audit --no-fund && npm run build)
+}
+
+cmd_install() {
+  need_machine
+  ! running || die "the office is running: agent-office stop first, then install (it rebuilds the clone it runs from)"
+  build_office
   install_cli
   install_tools
   voice_keys
@@ -300,15 +336,18 @@ cmd_update() {
   if ((was_running)); then cmd_start; else say "the office was not running; start it with agent-office start"; fi
 }
 
+use_node() {
+  [[ -s "$HOME/.nvm/nvm.sh" ]] || return 0
+  export NVM_DIR="$HOME/.nvm"
+  # shellcheck disable=SC1091
+  source "$NVM_DIR/nvm.sh" >/dev/null && nvm use --silent default >/dev/null || true
+}
+
 # The office itself, in place of this program: what start puts in the background.
 cmd_serve() {
   need_machine
   cd "$INSTALL"
-  if [[ -s "$HOME/.nvm/nvm.sh" ]]; then
-    export NVM_DIR="$HOME/.nvm"
-    # shellcheck disable=SC1091
-    source "$NVM_DIR/nvm.sh" >/dev/null && nvm use --silent default >/dev/null || true
-  fi
+  use_node
   if [[ -s "$PASSFILE" ]]; then AGENT_OFFICE_PASSWORD="$(cat "$PASSFILE")"; export AGENT_OFFICE_PASSWORD; fi
   # Never without a sign-in, whatever the environment says.
   if ((${NEEDS_PASSWORD:-0})); then
@@ -415,10 +454,248 @@ cmd_logs() {
   tail -n 100 "$LOG"
 }
 
+# ---- an office on a new machine -------------------------------------------------------------------
+CODEX="${AGENT_OFFICE_CODEX:-$HOME/office-codex}"
+CODEX_REPO=RossPlunkett/office-codex
+NOTES=()
+AGAIN='Then type agent-office setup again. It goes on where it stopped.'
+
+keep() { printf '%s=%s\n' "$1" "$2" >>"$OWN_FILE"; }
+
+# An agent works for the person, and an office is the person's to add. What an agent runs has its marks above it.
+agent_above() {
+  local pid=$$ marks='^(AGENT_OFFICE_(WORKER_ID|HOOK_TOKEN|HOOK_URL|OWNER_TOKEN)|CLAUDECODE|CODEX_THREAD_ID|CODEX_SANDBOX|OPENCODE|OMPCODE|PI_CODING_AGENT)='
+  while [[ "$pid" =~ ^[0-9]+$ ]] && ((pid > 1)); do
+    if grep -qzE "$marks" "/proc/$pid/environ" 2>/dev/null; then return 0; fi
+    case "$(cat "/proc/$pid/comm" 2>/dev/null)" in claude | codex | opencode | omp | pi) return 0 ;; esac
+    pid="$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$pid/status" 2>/dev/null)"
+  done
+  return 1
+}
+
+# From the list of offices: owner (whose data repositories they are), taken <name>, host (who makes the voices).
+codex_says() {
+  python3 - "$CODEX/codex.json" "$@" <<'PY'
+import json, sys
+book = json.load(open(sys.argv[1]))
+offices, what = book["offices"], sys.argv[2]
+if what == "owner":
+    print(next(o["dataRepo"] for o in offices if o["name"] == book["head"]).split("/")[0])
+elif what == "host":
+    print(next((o["name"] for o in offices if o.get("voice")), ""))
+else:
+    name = sys.argv[3]
+    sys.exit(0 if any(name in (o["name"], o["machine"], (o.get("tailscaleHostname") or "").split(".")[0].lower()) for o in offices) else 1)
+PY
+}
+
+setup_github() {
+  command -v gh >/dev/null || die "GitHub's program gh is missing. Run ./bootstrap.sh first, restart the computer, and open a new terminal."
+  if ! gh auth status --hostname github.com >/dev/null 2>&1; then
+    say "" "Sign in to GitHub, with the account that has your offices."
+    gh auth login --hostname github.com --git-protocol https --web || die "You are not signed in to GitHub. $AGAIN"
+  fi
+  # Git itself asks GitHub's program for the sign-in from now on.
+  gh auth setup-git --hostname github.com || die "Git could not take over the GitHub sign-in. Type: gh auth setup-git. $AGAIN"
+  if [[ ! -d "$CODEX/.git" ]]; then
+    rm -rf "$CODEX.part"
+    { gh repo clone "$CODEX_REPO" "$CODEX.part" -- --quiet && mv -T "$CODEX.part" "$CODEX"; } \
+      || die "The list of your offices could not be fetched from GitHub. Check the internet, and that this is the right account: gh auth status. $AGAIN"
+  fi
+}
+
+free_port() {
+  local port
+  for ((port = 5100; port < 5200; port++)); do
+    if [[ -z "$(ss -Hltn "sport = :$port")" ]]; then printf '%s' "$port"; return; fi
+  done
+  die "no free port between 5100 and 5199"
+}
+
+why_not_name() {
+  if [[ ! "$1" =~ $NAME_RULE || ! "$1" =~ [a-z] ]]; then say "Use only small letters, digits and hyphens, at most 40, with a letter or digit at both ends and at least one letter."
+  elif [[ "$1" =~ ^(generic|head|pie|inspiron|raspberrypi|railway-1|x230|masterpad|5379|voice-keys|data|data-.*)$ ]] || [[ "$1" == "$TAKEN" ]] || codex_says taken "$1"; then say "$1 is taken. Choose another name."
+  fi
+}
+
+setup_name() {
+  local default name why
+  git -C "$CODEX" pull --quiet --ff-only 2>/dev/null || true
+  default="$(hostname | tr '[:upper:]' '[:lower:]' | sed -E 's/\..*//; s/[^a-z0-9]+/-/g; s/^-+//' | cut -c 1-40 | sed -E 's/-+$//')"
+  [[ -z "$(why_not_name "$default")" ]] || default=''
+  say "" "Give this computer's office a name. Your other offices show it."
+  while :; do
+    read -r -p "Name${default:+ [$default]}: " name || die "nothing was changed"
+    name="${name:-$default}"
+    why="$(why_not_name "$name")"
+    [[ -n "$why" ]] || break
+    say "$why"
+  done
+  mkdir -p "$(dirname "$OWN_FILE")"
+  # The mark tells this machine's data repository from one that another machine made under the same name.
+  printf 'name=%s\nport=%s\nmark=%s\n' "$name" "$(free_port)" "$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')" >"$OWN_FILE.new"
+  mv "$OWN_FILE.new" "$OWN_FILE"
+}
+
+# The private repository for this office's data is also what makes the name this machine's: GitHub gives it out once,
+# also to two machines that ask at the same moment.
+setup_claim() {
+  local mark repo
+  [[ -z "$(own repo)" ]] || return 0
+  mark="$(own mark)" repo="$(codex_says owner)/agent-office-data-$MACHINE"
+  if ! gh repo create "$repo" --private --description "Agent Office data ($mark)" >/dev/null 2>&1; then
+    local there
+    there="$(gh repo view "$repo" --json description --jq .description 2>/dev/null)" \
+      || die "GitHub did not make the private repository $repo. Check the internet, and that this is the right account: gh auth status. $AGAIN"
+    if [[ -z "$mark" || "$there" != *"$mark"* ]]; then
+      say "" "$MACHINE is taken: there is a repository $repo already. Choose another name."
+      rm -f "$OWN_FILE"
+      exec env -u AGENT_OFFICE_MACHINE "$SELF" setup "$MACHINE"
+    fi
+  fi
+  keep repo "$repo"
+}
+
+# Once, early; then it is kept fresh for as long as this runs.
+setup_sudo() {
+  say "" "Installing needs this computer's own password, once."
+  sudo -v || die "The computer's password is needed to install. $AGAIN"
+  (while sleep 50 && kill -0 $$ 2>/dev/null; do sudo -n -v 2>/dev/null || exit 0; done) </dev/null >/dev/null 2>&1 &
+  KEEP=$!
+  trap 'kill "$KEEP" 2>/dev/null || true' EXIT
+}
+
+setup_password() {
+  [[ ! -s "$PASSFILE" ]] || return 0
+  say "" "Choose a password for the office. You type it when you open the office in a browser."
+  for _ in 1 2 3; do
+    if (cmd_password); then return 0; fi
+  done
+  die "The office has no password yet. $AGAIN"
+}
+
+setup_join() {
+  local host args=()
+  [[ -f "$INSTALL/dist/server/server/join.js" ]] || die "This version of the office cannot be added to the others yet. Update it: agent-office update. $AGAIN"
+  host="$("$SCRIPTS/tailscale-check.py" --me "$MACHINE" --name)"
+  [[ -z "$host" ]] || args+=(--tailscale-hostname "$host")
+  # A new computer has no name for Git yet: then the list says who from GitHub did it. Nothing of that is kept.
+  if [[ -z "$(git config --global user.email)" ]]; then
+    local who
+    who="$(gh api user --jq '"\(.login) \(.id)+\(.login)@users.noreply.github.com"' 2>/dev/null)" || who=''
+    who="${who:-$MACHINE $MACHINE@localhost}"
+    export GIT_AUTHOR_NAME="${who%% *}" GIT_AUTHOR_EMAIL="${who#* }" GIT_COMMITTER_NAME="${who%% *}" GIT_COMMITTER_EMAIL="${who#* }"
+  fi
+  (cd "$INSTALL" && env AGENT_OFFICE_CODEX="$CODEX" node bin/agent-office.js join "$MACHINE" --port "$PORT" --data-repo "$(own repo)" "${args[@]}") \
+    || die "The office could not be added to the list of offices (see above). $AGAIN"
+}
+
+# The voices of the office that makes them, once: whoever turns them off later keeps them off.
+setup_voice() {
+  local host
+  host="$(codex_says host)"
+  [[ -n "$host" && "$host" != "$MACHINE" && -z "$(own voice)" ]] || return 0
+  if ! (cmd_voice on); then NOTES+=("The voices are not on. Type: agent-office voice on"); return 0; fi
+  (cmd_voice keys on) || NOTES+=("The number pad does not talk to the office. In a terminal on this computer's own desktop, type: agent-office voice keys on")
+  keep voice yes
+}
+
+# Each office that answers over Tailscale now, until this one is linked to it. They look for new offices every five minutes.
+setup_links() {
+  local waited=0 name at up=() missing links
+  while read -r name at; do
+    if curl -s -o /dev/null -m 3 "http://$at/"; then up+=("$name"); fi
+  done < <(tailscale_check --others)
+  ((${#up[@]})) || { say "No other office is on now. They link by themselves when they are."; return 0; }
+  say "Waiting for the other offices to see this one. That can take six minutes."
+  while :; do
+    links="$(curl -s -m 5 "http://127.0.0.1:$(cat "$OFFICE_HOME/.agent-office/hook-port" 2>/dev/null)/office/status/links" || true)"
+    missing=()
+    for name in "${up[@]}"; do [[ "$links" =~ \"$name\":\"(green|blue)\" ]] || missing+=("$name"); done
+    ((${#missing[@]})) || { say "Linked to: ${up[*]}"; return 0; }
+    ((waited < ${AGENT_OFFICE_LINK_WAIT:-360})) || break
+    sleep 5
+    waited=$((waited + 5))
+  done
+  for name in "${missing[@]}"; do NOTES+=("$name has not linked yet. Give it another quarter of an hour. If it stays that way, update the office on $name: agent-office update"); done
+}
+
+# Whether this machine itself is signed in; the other offices are looked at once this one runs.
+on_tailscale() { [[ -n "$(own tailscale)" && "$(tailscale_check --state)" == Running ]]; }
+
+# $1: a name that turned out to be another machine's.
+cmd_setup() {
+  TAKEN="${1:-}"
+  ((EUID)) || die "run this as yourself, without sudo"
+  ! agent_above || die "setup is for a person to run, in a terminal of their own. An agent cannot add an office."
+  [[ -t 0 && -t 1 ]] || die "setup asks questions, so it needs a terminal"
+  if [[ -z "$OWN_NAME" && -n "${PORT:-}" && -d "$INSTALL/.git" ]]; then
+    say "This computer has its office already: $MACHINE. Type: agent-office status"
+    return 0
+  fi
+  if [[ -z "$OWN_NAME" ]]; then
+    say "This sets up an office on this computer. First come all the questions. Then it works alone."
+    setup_github
+    setup_name
+    exec env -u AGENT_OFFICE_MACHINE "$SELF" setup
+  fi
+  [[ "$MACHINE" == "$OWN_NAME" ]] || die "AGENT_OFFICE_MACHINE says $MACHINE, and this computer's office is $OWN_NAME"
+  need_machine
+  setup_github
+  setup_claim
+  say "" "Setting up the office $MACHINE."
+  use_node
+  command -v npm >/dev/null || die "Node is missing. Run ./bootstrap.sh first, restart the computer, and open a new terminal."
+
+  local wrong page
+  if [[ -z "$(own tools)" ]] || ! on_tailscale; then setup_sudo; fi
+  if ! on_tailscale; then
+    say "" "Tailscale connects your offices."
+    # What stays wrong is said at the end.
+    if "$SCRIPTS/install-tailscale.sh" --me "$MACHINE" --port "$PORT"; then keep tailscale yes; fi
+  fi
+  setup_password
+  say "" "That is all I need from you. The rest takes a while, and you can leave it alone."
+
+  if [[ -z "$(own built)" ]]; then
+    ! running || cmd_stop
+    build_office || die "The office could not be downloaded or built (see above). $AGAIN"
+    keep built yes
+  fi
+  install_cli
+  setup_join
+  if [[ -z "$(own tools)" ]]; then
+    if install_tools; then keep tools yes
+    else NOTES+=("The browser and Blender for the agents are not complete. The office works without them. To try again, type: agent-office setup"); fi
+  fi
+  cmd_start
+  setup_voice
+  if [[ "$(tailscale_check --state)" == Running ]]; then
+    setup_links
+    wrong="$(tailscale_check)" || NOTES+=("$wrong")
+  else NOTES+=("Tailscale is not on, so this office is linked to no other. Type: agent-office tailscale"); fi
+  if tailscale_check --expires; then
+    NOTES+=("This computer drops out of Tailscale after some months. To stop that, open https://login.tailscale.com/admin/machines, find $("$SCRIPTS/tailscale-check.py" --me "$MACHINE" --name), and choose Disable key expiry from its menu.")
+  fi
+  [[ -s "$HOME/.claude/.credentials.json" || -n "${ANTHROPIC_API_KEY:-}" ]] || NOTES+=("Claude Code is not signed in, so its agents cannot work here yet. Type: claude auth login")
+
+  page="$(tailscale_check --page)"
+  say "" "The office $MACHINE is running."
+  say "  On this computer:         http://localhost:$PORT/"
+  [[ -z "$page" ]] || say "  From your other machines: $page"
+  say "Sign in with the password you chose. The first time, say hello to the agent on the Intake floor. It asks you a few questions, and then you can put agents to work."
+  say "It does not start by itself with the computer. Type agent-office start, and agent-office stop."
+  if ((${#NOTES[@]})); then
+    say "" "Still to do:"
+    printf -- '- %s\n' "${NOTES[@]}"
+  fi
+}
+
 usage() {
   cat <<'EOF'
 Usage: agent-office <command>
 
+  setup                 an office on a new computer: name, sign-ins, password, and the rest by itself
   install               clone the office, build it, install the worker tools (asks for sudo)
   update [--anyway]     fast-forward to the branch, rebuild, restart if it was running
   start | run           start the office in the background
@@ -434,7 +711,9 @@ EOF
 
 # Called office, on its own it says how things are.
 if (($# == 0)) && [[ "$(basename "$0")" == office ]]; then set -- status; fi
+if (($# == 0)) && [[ -z "${PORT:-}" ]]; then need_machine; fi
 case "${1:-}" in
+  setup) cmd_setup "${2:-}" ;;
   install) cmd_install ;;
   update) shift; cmd_update "${1:-}" ;;
   tailscale) cmd_tailscale ;;

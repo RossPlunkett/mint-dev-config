@@ -56,14 +56,14 @@ link_file "$ROOT/dotfiles/local-bin/voice-type" "$HOME/.local/bin/voice-type"
 link_file "$ROOT/dotfiles/local-bin/num-lock" "$HOME/.local/bin/num-lock"
 link_file "$ROOT/dotfiles/local-bin/office-open" "$HOME/.local/bin/office-open"
 link_file "$ROOT/dotfiles/local-bin/office-5379" "$HOME/.local/bin/office-5379"
-# agent-office: the machine-table program on the machines in its table, the 5379's own launcher elsewhere.
+# agent-office: the 5379's own launcher where its office is, the program for every other machine elsewhere.
 office_machine="$("$ROOT/dotfiles/local-bin/agent-office" machine)"
-if [[ -n "$office_machine" ]]; then
+if [[ -z "$office_machine" && (-e "$HOME/agent-office-5379" || -e "$HOME/.agent-office-5379") ]]; then
+  link_file "$ROOT/dotfiles/local-bin/office-5379" "$HOME/.local/bin/agent-office"
+else
   link_file "$ROOT/dotfiles/local-bin/agent-office" "$HOME/.local/bin/agent-office"
   # Its short name there.
   [[ "$office_machine" != masterpad ]] || link_file "$ROOT/dotfiles/local-bin/agent-office" "$HOME/.local/bin/office"
-else
-  link_file "$ROOT/dotfiles/local-bin/office-5379" "$HOME/.local/bin/agent-office"
 fi
 link_file "$ROOT/dotfiles/local-bin/playwright" "$HOME/.local/bin/playwright"
 link_file "$ROOT/dotfiles/local-bin/playwright-cli" "$HOME/.local/bin/playwright-cli"

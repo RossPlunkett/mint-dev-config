@@ -96,7 +96,7 @@ if command -v tailscale >/dev/null 2>&1; then
             printf 'MISS Tailscale answers this user without sudo (scripts/install-tailscale.sh)\n'
             failures=$((failures + 1))
         fi
-        if tailscale status --json 2>/dev/null | python3 -c 'import json, sys; sys.exit(0 if (json.load(sys.stdin).get("Self") or {}).get("KeyExpiry") else 1)'; then
+        if "$ROOT/scripts/tailscale-check.py" --expires; then
             printf 'MISS key expiry is on: this machine drops out of Tailscale after some months. Disable it at https://login.tailscale.com/admin/machines\n'
             failures=$((failures + 1))
         fi

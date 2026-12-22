@@ -11,6 +11,9 @@ set -euo pipefail
 # Undo: agent-office voice keys off
 if (($# == 2)); then offices=("$1|$2")
 elif (($# == 0)); then offices=("$HOME/agent-office-x230|$HOME/.agent-office-x230" "$HOME/agent-office-masterpad|$HOME/.agent-office-masterpad" "$HOME/agent-office-5379|$HOME/.agent-office-5379")
+    # A machine that agent-office setup made.
+    name="$(sed -n 's/^name=//p' "$HOME/.config/mint-dev-config/office" 2>/dev/null || true)"
+    [[ -z "$name" ]] || offices=("$HOME/agent-office-$name|$HOME/.agent-office-$name" "${offices[@]}")
 else sed -n '4,12s/^# \{0,1\}//p' "$0" >&2; exit 2; fi
 
 for office in "${offices[@]}"; do

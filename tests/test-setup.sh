@@ -1,0 +1,210 @@
+#!/usr/bin/env bash
+# agent-office setup on a new machine, whole, with stand-ins for GitHub, Tailscale, sudo, systemd, npm and the office:
+# a first run, one cut off at each step and run again, and what it says when something is missing. Every repository is in
+# a scratch directory; no account, service or office of this machine is asked for anything.
+#
+# OFFICE_CHECKOUT=<a new-agent-office checkout with node_modules> lets that office's own join edit the list of offices,
+# instead of the stand-in here.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+prog="$ROOT/dotfiles/local-bin/agent-office"
+top="$(mktemp -d)"
+trap 'cat "$top"/*/on/* 2>/dev/null | xargs -r kill 2>/dev/null || true; rm -rf "$top"' EXIT
+fail() { printf 'not ok - %s\n' "$1" >&2; [[ ! -f "${WORK:-}/screen" ]] || sed 's/^/    /' "$WORK/screen" >&2; exit 1; }
+pass() { printf 'ok - %s\n' "$1"; }
+export GIT_CONFIG_NOSYSTEM=1 REAL_NODE="$(command -v node || true)" OFFICE_CHECKOUT="${OFFICE_CHECKOUT:-}"
+
+# ---- the stand-ins --------------------------------------------------------------------------------------
+bin="$top/bin"; mkdir "$bin"
+# Each says what it was asked. When $WORK/cut names that, the setup is killed there: before it is done, or after.
+stub() {
+    printf '#!/usr/bin/env bash\nsaid="%s $*"; echo "$said" >>"$WORK/calls"\n' "$1" >"$bin/$1"
+    cat >>"$bin/$1" <<'EOF'
+cut() { [[ -f "$WORK/cut" ]] || return 0; read -r when what <"$WORK/cut"; [[ "$when" == "$1" && "$said" == $what ]] || return 0; rm "$WORK/cut"; kill -9 "$(cat "$WORK/pid")"; exit 1; }
+cut before
+EOF
+    printf '%s\nstatus=$?; cut after; exit $status\n' "$2" >>"$bin/$1"
+    chmod +x "$bin/$1"
+}
+stub gh 'case "$1 $2" in
+    "auth status") [[ -e "$WORK/github" ]] ;;
+    "auth login") [[ ! -e "$WORK/no-github" ]] && touch "$WORK/github" ;;
+    "auth setup-git") ;;
+    "api user") echo "me 7+me@users.noreply.github.com" ;;
+    "repo clone") git clone -q "$WORK/hub/codex.git" "$4" ;;
+    "repo create") [[ ! -e "$WORK/hub/${3#*/}" ]] && printf %s "$6" >"$WORK/hub/${3#*/}" ;;
+    "repo view") cat "$WORK/hub/${3#*/}" 2>/dev/null ;;
+    *) false ;;
+esac'
+stub npm 'if [[ "$1" == run ]]; then mkdir -p dist/server/server; touch dist/server/server/{cli,join,install-cli,tailnet-listener}.js; fi'
+stub sudo '[[ "$1" == -n ]] || [[ "$1" == -v ]] || "$@"'
+stub hostname 'echo Attic.lan'
+stub ss '[[ "$*" != *5100 ]] || echo LISTEN'
+stub tailscale 'case "$*" in
+    "status --json") cat "$WORK/status" ;;
+    "serve status --json") cat "$WORK/serve" 2>/dev/null || echo "{}" ;;
+    up*) [[ ! -e "$WORK/no-tailscale" ]] && cp "$WORK/signed-in" "$WORK/status" ;;
+    serve*) echo "{\"Web\": {\"attic.fixture.ts.net:443\": {\"Handlers\": {\"/\": {\"Proxy\": \"${!#}\"}}}}}" >"$WORK/serve" ;;
+esac'
+stub systemctl '[[ "$1" == --user ]] || exit 0
+shift; [[ "$1" != -q ]] || shift
+case "$1" in
+    stop) [[ ! -s "$WORK/on/$2" ]] || kill "$(cat "$WORK/on/$2")" 2>/dev/null; rm -f "$WORK/on/$2" ;;
+    is-active) [[ -e "$WORK/on/$2" ]] && echo active || { echo inactive; false; } ;;
+esac'
+stub systemd-run 'while (($#)); do
+    case "$1" in --unit=*) unit="${1#*=}"; shift ;; -E) [[ "$2" == PATH=* ]] || export "$2"; shift 2 ;; -p) shift 2 ;; -*) shift ;; *) break ;; esac
+done
+setsid "$@" >"$WORK/log" 2>&1 </dev/null & echo $! >"$WORK/on/$unit"; sleep 0.3'
+stub node 'case "$2" in
+    install-cli) ;;
+    join) shift 2
+        if [[ -n "$OFFICE_CHECKOUT" ]]; then
+            cd "$OFFICE_CHECKOUT" && "$REAL_NODE" --import tsx src/server/cli.ts join "$@"
+        else
+            python3 - "$AGENT_OFFICE_CODEX" "$@" <<PY
+import json, subprocess, sys
+at, name, _, port, _, repo, _, host = sys.argv[1:]
+book = json.load(open(at + "/codex.json"))
+if any(o["name"] == name for o in book["offices"]): sys.exit()
+book["offices"].append({"name": name, "machine": name, "tailscaleHostname": host, "port": int(port), "dataRepo": repo})
+json.dump(book, open(at + "/codex.json", "w"))
+for step in ("commit -qam join", "push -q origin HEAD:main"): subprocess.run(["git", "-C", at, *step.split()], check=True)
+PY
+        fi ;;
+    voice) mkdir -p "$AGENT_OFFICE_HOME/.agent-office"; [[ "$3" != on ]] || echo "{\"mode\": \"on\"}" >"$AGENT_OFFICE_HOME/.agent-office/voice.json" ;;
+    *) env >"$WORK/env"; echo "$*" >"$WORK/args"
+        mkdir -p "$AGENT_OFFICE_HOME/.agent-office"; echo 4242 >"$AGENT_OFFICE_HOME/.agent-office/hook-port"
+        trap "exit 0" TERM; while :; do sleep 0.1; done ;;
+esac'
+stub curl 'case "$*" in
+    *localhost:5101*) ls "$WORK"/on/agent-office-*.service >/dev/null 2>&1 && [[ -e "$WORK/args" ]] ;;
+    *4242/office/status/links) cat "$WORK/links" ;;
+    *100.64.0.2:4700*) ;;
+    *) false ;;
+esac'
+
+# ---- one new machine, and somebody at it ------------------------------------------------------------------
+n=0
+machine() {
+    WORK="$top/$((n += 1))"
+    export WORK
+    mkdir -p "$WORK/home/.claude" "$WORK/hub" "$WORK/on"
+    echo '{}' >"$WORK/home/.claude/.credentials.json"
+    git init -q --bare -b main "$WORK/hub/codex.git"
+    git clone -q "$WORK/hub/codex.git" "$WORK/seed" 2>/dev/null
+    echo '{"version": 1, "head": "x230", "offices": [
+  {"name": "x230", "machine": "x230", "port": 4700, "lan": null, "remote": null, "dataRepo": "Me/agent-office-data-x230", "metered": false, "backups": true, "robot": "spindle"},
+  {"name": "studio", "machine": "studio", "port": 5000, "lan": null, "remote": null, "dataRepo": "Me/agent-office-data-studio", "metered": false, "backups": true, "robot": "ledger", "voice": true}]}' >"$WORK/seed/codex.json"
+    git -C "$WORK/seed" add -A
+    git -C "$WORK/seed" -c user.name=t -c user.email=t@t commit -qm seed
+    git -C "$WORK/seed" push -q origin HEAD:main 2>/dev/null
+    git init -q -b dev "$WORK/hub/office"
+    mkdir "$WORK/hub/office/deploy"
+    echo 'install_worker_tools() { sudo echo tools; }' >"$WORK/hub/office/deploy/worker-tools.sh"
+    git -C "$WORK/hub/office" add -A
+    git -C "$WORK/hub/office" -c user.name=t -c user.email=t@t commit -qm office
+    echo '{"BackendState": "NeedsLogin"}' >"$WORK/status"
+    echo '{"BackendState": "Running", "Self": {"DNSName": "attic.fixture.ts.net.", "UserID": 1}, "Peer": {
+  "a": {"DNSName": "x230.fixture.ts.net.", "UserID": 1, "Online": true, "TailscaleIPs": ["100.64.0.2"]},
+  "b": {"DNSName": "studio.fixture.ts.net.", "UserID": 1, "Online": false, "TailscaleIPs": ["100.64.0.3"]}}}' >"$WORK/signed-in"
+    echo '{"x230":"green","studio":"red"}' >"$WORK/links"
+}
+everything=$'Name=\nnew office password=long enough\nagain:=long enough'
+setup() { # [the answers]
+    rm -f "$WORK/screen" "$WORK/screen.status"
+    env -i HOME="$WORK/home" PATH="$bin:/usr/bin:/bin" TERM=dumb WORK="$WORK" ANSWERS="${1-$everything}" GIT_CONFIG_NOSYSTEM=1 \
+        REAL_NODE="$REAL_NODE" OFFICE_CHECKOUT="$OFFICE_CHECKOUT" AGENT_OFFICE_REPO="$WORK/hub/office" AGENT_OFFICE_LINK_WAIT=0 ${MARK:+"$MARK"} \
+        python3 "$ROOT/tests/at-terminal.py" "$WORK/screen" "$prog" setup
+}
+says() { [[ "$(cat "$WORK/screen")" == *"$1"* ]] || fail "it does not say '$1':"; }
+offices() { git --git-dir "$WORK/hub/codex.git" show main:codex.json | python3 -c 'import json, sys; print(*[o["name"] for o in json.load(sys.stdin)["offices"]])'; }
+works() { # one office, one entry, one repository, and all of it as it should be
+    [[ "$(offices)" == 'x230 studio attic' ]] || fail "$1: the offices are $(offices)"
+    [[ "$(ls "$WORK/hub")" == $'agent-office-data-attic\ncodex.git\noffice' ]] || fail "$1: the repositories are $(ls "$WORK/hub")"
+    [[ "$(ls "$WORK/on")" == agent-office-attic.service ]] || fail "$1: there runs: $(ls "$WORK/on")"
+    [[ "$(cat "$WORK/args")" == 'bin/agent-office.js --port 5101 --host tailnet --no-open' ]] || fail "$1: the office runs as $(cat "$WORK/args")"
+    grep -q '"mode": "on"' "$WORK/home/.agent-office-attic/.agent-office/voice.json" || fail "$1: the voice is not on"
+    says 'The office attic is running.'
+}
+
+machine
+setup || fail 'a first run failed:'
+works 'a first run'
+for want in AGENT_OFFICE_ME=attic AGENT_OFFICE_MACHINE=attic "AGENT_OFFICE_HOME=$WORK/home/.agent-office-attic" 'AGENT_OFFICE_PASSWORD=long enough'; do
+    grep -qxF "$want" "$WORK/env" || fail "the office runs without $want"
+done
+says 'Linked to: x230'; says 'https://attic.fixture.ts.net'
+[[ "$(cat "$WORK/screen")" != *'Still to do'* ]] || fail 'something is left to do:'
+! grep -q 'long enough' "$WORK/screen" "$WORK/calls" || fail 'the password is on the screen or a command line'
+! grep -q 'funnel\|voice host' "$WORK/calls" || fail 'it opened the office to the internet, or made it the host of the voices'
+[[ "$(grep -c '^sudo -v' "$WORK/calls")" == 1 ]] || fail 'the password of the computer is asked for more than once'
+[[ "$(sed -n '/That is all I need/,$p' "$WORK/screen")" != *password:* ]] || fail 'it asks something after the questions'
+[[ "$(git --git-dir "$WORK/hub/codex.git" log -1 --format='%an %ae')" == 'me 7+me@users.noreply.github.com' && ! -s "$WORK/home/.gitconfig" ]] || fail 'without a name for Git the list was changed by nobody'
+python3 - "$WORK/hub/codex.git" <<'PY' || fail 'the entry is wrong'
+import json, subprocess, sys
+new = json.loads(subprocess.check_output(["git", "--git-dir", sys.argv[1], "show", "main:codex.json"]))["offices"][-1]
+assert (new["machine"], new["port"], new.get("tailscaleHostname", "attic"), new["dataRepo"]) == ("attic", 5101, "attic", "Me/agent-office-data-attic") and "voice" not in new
+PY
+[[ "$(HOME="$WORK/home" "$prog" machine)" == attic ]] || fail 'the computer decides which machine this is, not its file'
+pass 'a new machine: every question first, then an office that runs, is listed and is linked'
+
+: >"$WORK/calls"
+setup '' || fail 'a second run failed:'
+works 'a second run'
+! grep -qE '^(npm|sudo|systemd-run|gh repo|gh auth login|tailscale (up|set|serve --bg)|node bin/agent-office.js voice)' "$WORK/calls" || fail "a second run did again: $(cat "$WORK/calls")"
+rm "$WORK/home/.agent-office-attic/.agent-office/voice.json"
+setup '' && [[ ! -e "$WORK/home/.agent-office-attic/.agent-office/voice.json" ]] || fail 'voice that was turned off came back:'
+pass 'run again it asks nothing, does nothing twice, and leaves the office alone'
+
+for cut in 'gh auth login*' 'gh repo clone*' 'gh repo create*' 'sudo -v' 'tailscale up*' 'tailscale serve --bg*' 'npm ci*' 'npm run build' \
+    'node bin/agent-office.js join*' 'sudo echo tools' 'systemd-run*' 'node bin/agent-office.js voice on' 'node bin/agent-office.js voice keys on'; do
+    for when in before after; do
+        machine
+        echo "$when $cut" >"$WORK/cut"
+        if setup; then fail "it was not cut off $when $cut"; fi
+        [[ ! -e "$WORK/cut" ]] || fail "it never came to $cut:"
+        setup || fail "cut off $when $cut, it does not go on:"
+        works "cut off $when $cut and run again"
+        cat "$WORK"/on/* | xargs -r kill 2>/dev/null || true
+    done
+done
+pass 'cut off at any step and run again, it goes on: one repository, one entry, one office'
+
+# ---- names ----------------------------------------------------------------------------------------------------
+machine
+echo 'Agent Office data (of another machine)' >"$WORK/hub/agent-office-data-attic"
+setup $'Name=x230\nName=My Office\nName=\nName=attic\nName=cellar\nnew office password=short\nagain:=short\nnew office password=long enough\nagain:=long enough' || fail 'a second name does not work:'
+says 'x230 is taken'; says 'Use only small letters'; says 'attic is taken'; says 'at least 8 characters'; says 'The office cellar is running.'
+[[ "$(offices)" == 'x230 studio cellar' && "$(cat "$WORK/hub/agent-office-data-attic")" == 'Agent Office data (of another machine)' ]] || fail 'the other machine lost its name'
+pass 'a name that is wrong, listed, or just taken by another machine is asked for again'
+
+# ---- what is missing --------------------------------------------------------------------------------------------
+machine; touch "$WORK/no-github"
+if setup; then fail 'it went on without GitHub'; fi
+says 'You are not signed in to GitHub'; says 'agent-office setup again'
+[[ ! -e "$WORK/home/.config/mint-dev-config/office" ]] || fail 'without GitHub it kept a name'
+pass 'without GitHub it stops, says so, and has changed nothing'
+
+machine; touch "$WORK/no-tailscale"
+setup || fail 'without Tailscale there is no office:'
+says 'The office attic is running.'; says 'Type: agent-office tailscale'
+rm "$WORK/no-tailscale"
+setup '' || fail 'Tailscale later does not work:'
+works 'Tailscale later'
+pass 'without Tailscale the office runs, and it says what to type; run again it links'
+
+machine; echo '{"x230":"red"}' >"$WORK/links"; rm "$WORK/home/.claude/.credentials.json"
+sed -i 's/"UserID": 1}, "Peer"/"UserID": 1, "KeyExpiry": "2099-01-01T00:00:00Z"}, "Peer"/' "$WORK/signed-in"
+setup || fail 'an office that does not link is a failure:'
+says 'x230 has not linked yet'; says 'claude auth login'; says 'Disable key expiry'
+pass 'what is left for the person is said at the end, each with what to type'
+
+machine
+for MARK in CLAUDECODE=1 AGENT_OFFICE_WORKER_ID=w1; do
+    if setup; then fail "an agent ($MARK) added an office"; fi
+    says 'An agent cannot add an office'
+done
+unset MARK
+[[ "$(offices)" == 'x230 studio' && ! -s "$WORK/calls" ]] || fail 'an agent changed something'
+pass 'an agent cannot run it'

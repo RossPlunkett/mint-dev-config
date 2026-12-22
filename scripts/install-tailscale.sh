@@ -48,7 +48,7 @@ print(next((s["Handlers"]["/"].get("Proxy", "something") for at, s in web.items(
     [[ -z "$page" ]] || printf 'This office, from your other machines: %s\n' "$page"
 fi
 
-if tailscale status --json 2>/dev/null | python3 -c 'import json, sys; sys.exit(0 if (json.load(sys.stdin).get("Self") or {}).get("KeyExpiry") else 1)'; then
+if check --expires; then
     printf 'One thing only you can do, or this machine drops out after some months: open\n    https://login.tailscale.com/admin/machines\nfind %s, and choose "Disable key expiry" from its menu (the three dots).\n' "$name"
 fi
 check && printf 'Tailscale is up, now and at every start of this machine.\n'

@@ -170,5 +170,12 @@ HOME="$links" "$ROOT/install-config.sh" --no-dconf >/dev/null 2>&1
 [[ "$(readlink "$links/.local/bin/office")" == "$prog" && "$(readlink "$links/.local/bin/agent-office")" == "$prog" ]] || fail 'office is not agent-office on masterpad'
 rm -r "$links"; mkdir "$links"
 AGENT_OFFICE_MACHINE=other HOME="$links" "$ROOT/install-config.sh" --no-dconf >/dev/null 2>&1
-[[ ! -e "$links/.local/bin/office" && "$(readlink "$links/.local/bin/agent-office")" == */office-5379 ]] || fail 'another machine lost its own launcher'
-pass 'office is the short name on masterpad only'
+[[ ! -e "$links/.local/bin/office" && "$(readlink "$links/.local/bin/agent-office")" == "$prog" ]] || fail 'a new machine did not get agent-office'
+for command in '' start status; do
+    if out="$(AGENT_OFFICE_MACHINE=other HOME="$links" "$prog" $command 2>&1)"; then fail "agent-office $command went on without an office"; fi
+    [[ "$out" == *'agent-office setup'* ]] || fail "without an office it says: $out"
+done
+rm -r "$links"; mkdir -p "$links/agent-office-5379"
+AGENT_OFFICE_MACHINE=other HOME="$links" "$ROOT/install-config.sh" --no-dconf >/dev/null 2>&1
+[[ "$(readlink "$links/.local/bin/agent-office")" == */office-5379 ]] || fail 'the 5379 lost its own launcher'
+pass 'office is the short name on masterpad only, the 5379 keeps its launcher, and a new machine is told to set up'
