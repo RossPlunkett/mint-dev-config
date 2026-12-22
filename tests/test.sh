@@ -84,6 +84,8 @@ pass 'always-on script applies and undoes all three layers'
 bat="$work/power/BAT0" bstate="$work/bat-state" nlog="$work/notify-calls"
 mkdir -p "$bat" "$stubs"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"%s"\n' "$nlog" >"$stubs/notify-send"; chmod +x "$stubs/notify-send"
+# Silent: without a stub every warning above would sound on the real speakers.
+printf '#!/usr/bin/env bash\nexit 0\n' >"$stubs/paplay"; chmod +x "$stubs/paplay"
 check() { echo "$1" >"$bat/capacity"; echo "$2" >"$bat/status"; BATTERY_SYSFS="$work/power" BATTERY_STATE="$bstate" PATH="$stubs:$PATH" "$ROOT/dotfiles/local-bin/battery-warn"; }
 rm -f "$nlog"; check 40 Discharging; [[ ! -s "$nlog" ]] || fail 'battery-warn warned at 40%'
 check 15 Discharging; check 14 Discharging; [[ $(grep -c 'Battery' "$nlog") == 1 ]] || fail 'battery-warn 15% not exactly once'
