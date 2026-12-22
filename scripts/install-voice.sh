@@ -65,7 +65,7 @@ mkdir -p "$(dirname "$autostart")"
 sed "s|@HOME@|$HOME|g" "$ROOT/dotfiles/applications/voice-key.desktop" >"$autostart"
 if /usr/bin/python3 -c 'import Xlib' 2>/dev/null; then
     if [[ -n "${DISPLAY:-}" ]]; then setsid -f "$HOME/.local/bin/voice-key" >/dev/null 2>&1 || true; fi
-    printf 'Hold 7 on the number pad (Num Lock on), talk, and let go: the words are typed into the window in front.\n'
+    printf 'Hold 7 on the number pad (Num Lock on), talk, and let go: the words are typed into the window in front. 8 also presses Enter.\n'
 else
     printf 'For the key on the number pad: sudo apt-get install python3-xlib\n'
 fi

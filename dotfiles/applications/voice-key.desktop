@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Talk into the window in front
-Comment=Hold 7 on the number pad (Num Lock on), talk, let go
+Comment=Hold 7 on the number pad (Num Lock on), talk, let go; 8 also presses Enter
 Exec=@HOME@/.local/bin/voice-key
 NoDisplay=true
 X-GNOME-Autostart-enabled=true
