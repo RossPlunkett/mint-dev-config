@@ -115,7 +115,7 @@ setup() { # [the answers]
     rm -f "$WORK/screen" "$WORK/screen.status"
     env -i HOME="$WORK/home" PATH="$bin:/usr/bin:/bin" TERM=dumb WORK="$WORK" ANSWERS="${1-$everything}" GIT_CONFIG_NOSYSTEM=1 \
         REAL_NODE="$REAL_NODE" OFFICE_CHECKOUT="$OFFICE_CHECKOUT" AGENT_OFFICE_REPO="$WORK/hub/office" AGENT_OFFICE_LINK_WAIT=0 ${MARK:+"$MARK"} \
-        python3 "$ROOT/tests/at-terminal.py" "$WORK/screen" "$prog" setup
+        python3 "$ROOT/tests/at-terminal.py" "$WORK/screen" "$prog" setup ${ARGS:-}
 }
 says() { [[ "$(cat "$WORK/screen")" == *"$1"* ]] || fail "it does not say '$1':"; }
 offices() { git --git-dir "$WORK/hub/codex.git" show main:codex.json | python3 -c 'import json, sys; print(*[o["name"] for o in json.load(sys.stdin)["offices"]])'; }
@@ -259,3 +259,12 @@ machine; listed old 4700 none
 setup || fail 'a first run beside an office that is gone:'
 [[ "$(cat "$WORK/screen")" != *'Still to do'* ]] || fail 'an office that is gone is a thing to do here:'
 pass 'an office in the list that is not on Tailscale is no thing to do for this computer'
+
+machine
+for ARGS in attic '--project o/r'; do
+    if setup; then fail "setup $ARGS went on"; fi
+    says 'It asks for the name'
+done
+unset ARGS
+[[ ! -e "$WORK/home/.config/mint-dev-config/office" && ! -s "$WORK/calls" ]] || fail 'setup with an argument changed something'
+pass 'a name or an option after setup is refused in words, and nothing is done'

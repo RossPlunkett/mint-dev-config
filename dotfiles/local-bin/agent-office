@@ -576,7 +576,7 @@ setup_claim() {
     if [[ -z "$mark" || "$there" != *"$mark"* ]]; then
       say "" "$MACHINE is taken: there is a repository $repo already. Choose another name."
       rm -f "$OWN_FILE"
-      exec env -u AGENT_OFFICE_MACHINE "$SELF" setup "$MACHINE"
+      exec env -u AGENT_OFFICE_MACHINE AGENT_OFFICE_SETUP_TAKEN="$MACHINE" "$SELF" setup
     fi
   fi
   keep repo "$repo"
@@ -649,9 +649,11 @@ setup_links() {
 # Whether this machine itself is signed in; the other offices are looked at once this one runs.
 on_tailscale() { [[ -n "$(own tailscale)" && "$(tailscale_check --state)" == Running ]]; }
 
-# $1: a name that turned out to be another machine's.
+# AGENT_OFFICE_SETUP_TAKEN: a name that turned out to be another machine's.
 cmd_setup() {
-  TAKEN="${1:-}"
+  # The office's own setup (floors) has options; this one has none, and a name given here would be taken for another's.
+  (($# == 0)) || die "setup takes nothing after it. It asks for the name. To add a project as a floor, use the office's elevator: add a project."
+  TAKEN="${AGENT_OFFICE_SETUP_TAKEN:-}"
   ((EUID)) || die "run this as yourself, without sudo"
   ! agent_above || die "setup is for a person to run, in a terminal of their own. An agent cannot add an office."
   [[ -t 0 && -t 1 ]] || die "setup asks questions, so it needs a terminal"
@@ -663,7 +665,7 @@ cmd_setup() {
     say "This sets up an office on this computer. First come all the questions. Then it works alone."
     setup_github
     setup_name
-    exec env -u AGENT_OFFICE_MACHINE "$SELF" setup
+    exec env -u AGENT_OFFICE_MACHINE -u AGENT_OFFICE_SETUP_TAKEN "$SELF" setup
   fi
   [[ "$MACHINE" == "$OWN_NAME" ]] || die "AGENT_OFFICE_MACHINE says $MACHINE, and this computer's office is $OWN_NAME"
   need_machine
@@ -687,7 +689,7 @@ cmd_setup() {
     if "$SCRIPTS/tailscale-check.py" --on "$MACHINE"; then
       say "" "The office $MACHINE is on, on another computer, so this one cannot be it. Choose another name."
       rm -f "$OWN_FILE"
-      exec env -u AGENT_OFFICE_MACHINE "$SELF" setup "$MACHINE"
+      exec env -u AGENT_OFFICE_MACHINE AGENT_OFFICE_SETUP_TAKEN="$MACHINE" "$SELF" setup
     fi
     keep again checked
   fi
@@ -751,7 +753,7 @@ EOF
 if (($# == 0)) && [[ "$(basename "$0")" == office ]]; then set -- status; fi
 if (($# == 0)) && [[ -z "${PORT:-}" ]]; then need_machine; fi
 case "${1:-}" in
-  setup) cmd_setup "${2:-}" ;;
+  setup) shift; cmd_setup "$@" ;;
   install) cmd_install ;;
   update) shift; cmd_update "${1:-}" ;;
   tailscale) cmd_tailscale ;;
