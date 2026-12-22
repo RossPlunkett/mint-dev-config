@@ -65,6 +65,7 @@ Installation phases:
   - Always on: no sleep or lid suspend, screen stays lit and unlocked
   - The number pad for the Agent Office while Num Lock is on, where an office with voice is installed
   - Network: a cable and Wi-Fi side by side, and ssh to tailnet machines by their short names
+  - Low-battery warnings at 15, 10 and 5%, on a machine with a battery
   - earlyoom: kills the biggest process (Chrome/node first) before memory runs out
   - Homebrew CLI tools (Node deliberately excluded)
   - NVM + Node 22, Bun, and Pi with the recorded UI/subagents/Claude bridge profile
@@ -103,6 +104,7 @@ install_editor_and_skills
 "$ROOT/scripts/install-audio.sh"
 "$ROOT/scripts/install-earlyoom.sh"
 "$ROOT/scripts/install-network.sh"
+"$ROOT/scripts/install-battery-warn.sh"
 "$ROOT/scripts/install-always-on.sh"
 "$ROOT/scripts/install-voice-keys.sh"
 

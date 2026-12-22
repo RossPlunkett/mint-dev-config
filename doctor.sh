@@ -106,6 +106,16 @@ if command -v tailscale >/dev/null 2>&1; then
     fi
 fi
 
+# Battery warnings (scripts/install-battery-warn.sh), only where there is a battery.
+if compgen -G '/sys/class/power_supply/BAT*/capacity' >/dev/null; then
+    if systemctl --user is-active --quiet battery-warn.timer; then
+        printf 'ok   low-battery warnings\n'
+    else
+        printf 'MISS low-battery warnings (scripts/install-battery-warn.sh)\n'
+        failures=$((failures + 1))
+    fi
+fi
+
 if ((failures)); then
     printf '\nDoctor found %d missing command(s).\n' "$failures" >&2
     exit 1

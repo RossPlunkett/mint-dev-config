@@ -144,7 +144,9 @@ A third login session, **bspwm**, sits beside Cinnamon and i3 without touching e
 
 ## Talking to the machine
 
-`./scripts/install-voice.sh` adds dictation, like Wispr Flow: run `voice-type`, talk, and run it again. What you said, without the ums, is typed wherever the cursor is. `voice-type cancel` drops it. No key is set for it: the number pad belongs to the office, so the desktop claims none of its keys.
+`./scripts/install-voice.sh` adds dictation, like Wispr Flow: run `voice-type`, talk, and run it again. What you said, without the ums, is typed wherever the cursor is. `voice-type cancel` drops it.
+
+**Hold 7 on the number pad, talk, and let go** does the same in whatever window is in front, such as a terminal with Claude Code, with or without the office (`voice-key`, Num Lock on, X11). It does not press Enter. A short tap does nothing. The rest of the number pad is the office's.
 
 - Speech becomes text on this machine (`voice-listen.service`, faster-whisper: the graphics card with an NVIDIA driver, else the CPU). Recordings are deleted at once.
 - Only the text goes to Haiku, through your Claude sign-in, to be tidied. `VOICE_TYPE_RAW=1` skips that.
@@ -181,6 +183,10 @@ Bootstrap runs `scripts/install-earlyoom.sh`, which installs `earlyoom`, writes 
 
 - **Cable and Wi-Fi at once.** `scripts/install-network.sh` (bootstrap runs it) lets each side answer only for its own address. Without it Linux lets the Wi-Fi answer for the cable's address, NetworkManager reports a conflict, and the cable carries nothing. It takes effect the next time the cable is plugged in.
 - **`ssh <machine>`** goes over Tailscale when that machine answers there, whatever network either is on (`dotfiles/ssh/tailnet.conf`, copied by `install-config.sh` and included last in `~/.ssh/config`). Otherwise the router's own name for a machine wins and leads to its ordinary SSH. Machines not on the tailnet are reached as before.
+
+## Low-battery warnings
+
+Bootstrap runs `scripts/install-battery-warn.sh`: a check every minute (`battery-warn.timer`) shows a warning that stays on screen at 15, 10 and 5%, since bspwm has no battery applet. Several batteries count as one. A machine without a battery gets no timer. `--disable` removes it.
 
 ## Per-machine Blender graphics
 

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# voice-key on a hidden X server: 7 held with Num Lock on records, letting go types; with Num Lock off the key is the program's.
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+fail() { printf 'not ok - %s\n' "$1" >&2; exit 1; }
+if ! command -v Xvfb >/dev/null || ! command -v xdotool >/dev/null || ! /usr/bin/python3 -c 'import Xlib' 2>/dev/null; then
+    printf 'skip - voice-key: needs Xvfb, xdotool and python3-xlib\n'; exit 0
+fi
+work="$(mktemp -d)"; server='' key=''
+trap '[[ -z "$key" ]] || kill $key 2>/dev/null || true; [[ -z "$server" ]] || kill $server 2>/dev/null || true; rm -rf "$work"' EXIT
+mkdir "$work/bin"
+cp "$ROOT/dotfiles/local-bin/voice-key" "$work/bin/voice-key"
+printf '#!/bin/sh\necho "$1" >>"%s/calls"\n' "$work" >"$work/bin/voice-type"; chmod +x "$work/bin/voice-type"; : >"$work/calls"
+exec 9>"$work/number"; Xvfb -displayfd 9 -screen 0 320x240x24 -nolisten tcp >/dev/null 2>&1 & server=$!
+for _ in {1..50}; do [[ -s "$work/number" ]] && break; sleep 0.1; done
+[[ -s "$work/number" ]] || fail 'no hidden X server'
+export DISPLAY=":$(cat "$work/number")"
+XDG_RUNTIME_DIR="$work" "$work/bin/voice-key" & key=$!
+sleep 0.7
+code="$(xmodmap -pke | awk '/ KP_7( |$)/{print $2; exit}')"
+lock="$(xmodmap -pke | awk '/ Num_Lock( |$)/{print $2; exit}')"
+hold() { xdotool keydown "$code" sleep "$1" keyup "$code"; sleep 0.3; }
+hold 0.5; [[ ! -s "$work/calls" ]] || fail 'took the key with Num Lock off'
+xdotool key "$lock"; sleep 0.2
+hold 0.9; [[ "$(xargs <"$work/calls")" == 'start stop' ]] || fail "holding 7 did: $(xargs <"$work/calls")"
+: >"$work/calls"; hold 0.05; [[ "$(xargs <"$work/calls")" == 'start cancel' ]] || fail "a slip did: $(xargs <"$work/calls")"
+: >"$work/calls"; xdotool key Caps_Lock; hold 0.5; [[ "$(xargs <"$work/calls")" == 'start stop' ]] || fail 'Caps Lock got in the way'
+! XDG_RUNTIME_DIR="$work" "$work/bin/voice-key" 2>/dev/null || fail 'a second one ran beside the first'
+printf 'ok - 7 on the number pad, held with Num Lock on, records and types\n'
