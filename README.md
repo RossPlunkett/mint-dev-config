@@ -151,7 +151,7 @@ This records a local marker at `~/.config/mint-dev-config/blender-software-rende
 
 - `agent-office password` sets the password the office is signed in to with, as `office-5379 password` does. On masterpad, which listens on the network, the office does not start without one.
 - **An office that hosts the voices** (`agent-office voice host`) has them with it, on any machine in the table: `start` also starts the voices, speech to text and the number pad (when `agent-office voice keys on` gave it to this office), `stop` stops them, and `status` shows them. None of them starts at boot or login, so the graphics card is free while the office is off.
-- **On masterpad** the office is a transient unit of systemd's user manager (`agent-office-masterpad.service`): it outlives the terminal, starts again when it crashes, and leaves nothing behind when stopped. It doesn't start at boot. `office` is short for `agent-office` there, and alone it shows the status.
+- **On masterpad** the office is a transient unit of systemd's user manager (`agent-office-masterpad.service`): it outlives the terminal, starts again when it crashes (five times in two minutes and it stays down), and leaves nothing behind when stopped. It doesn't start at boot. `office` is short for `agent-office` there, and alone it shows the status.
 
 ## Exclusions and machine state
 
