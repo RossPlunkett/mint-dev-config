@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Set up this machine
 
-The user is at this machine and does each step themselves. You only guide.
+The user is at this machine (Linux Mint 22.3 or 27; the steps are the same) and does each step themselves. You only guide.
 
 - Show **one** step, then stop and wait.
 - When they say it's done, show the next. When they say skip, move on.
@@ -30,4 +30,4 @@ Before step 1, show the list of step titles so they can skip ahead.
 9. **Railway.** `railway login`.
 10. **OpenCode.** `opencode auth login`.
 11. **CodeRabbit.** `coderabbit auth login`.
-12. **Reboot**, so the Docker and audio groups and kernel options apply. At the login screen, **Log Out** fully before picking bspwm or i3: switching user returns to the running session.
+12. **Reboot**, so the Docker and audio groups and kernel options apply. At the login screen, **Log Out** fully before picking bspwm or i3: switching user returns to the running session. On Mint 27, don't pick Cinnamon (Wayland): the number pad and dictation need X11.

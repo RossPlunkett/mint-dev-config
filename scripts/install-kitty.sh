@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Current kitty into ~/.local/kitty.app, linked from ~/.local/bin. Mint's kitty (0.32)
+# Current kitty into ~/.local/kitty.app, linked from ~/.local/bin. Mint 22.3's kitty (0.32)
 # sends Backspace and Enter key releases as plain keypresses to programs that ask for
 # release events, so Pi deleted two characters per Backspace. It stays installed for
 # anything else that wants it.
