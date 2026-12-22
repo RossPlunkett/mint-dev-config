@@ -4,6 +4,8 @@ Description=Voices for the office crew and agent-voice (OmniVoice)
 [Service]
 # Hugging Face's newer transfer stalls on some lines; the plain one resumes.
 Environment=HF_HUB_DISABLE_XET=1
+# transformers' optional kernels compile on first use and need Python's headers.
+Environment=USE_HUB_KERNELS=0
 WorkingDirectory=%h/dev/OmniVoice
 ExecStart=%h/dev/OmniVoice/.venv/bin/python -m uvicorn server_omnivoice:app --host 127.0.0.1 --port 8181
 Restart=on-failure
