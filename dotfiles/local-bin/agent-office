@@ -3,7 +3,9 @@
 #
 #   agent-office install          clone the office into its install directory, build it, put office-tasks on PATH,
 #                                 install the worker tools
-#   agent-office update           fast-forward the install to origin's branch (dev), rebuild, restart it if it was running
+#   agent-office update           fast-forward the install to origin's branch (dev), rebuild, restart it if it was running.
+#                                 A version that links over Tailscale only is refused while Tailscale isn't up here or an
+#                                 office isn't on it; --anyway takes it nevertheless
 #   agent-office start | run      start the office in the background on this machine's port
 #   agent-office stop | exit | quit   stop the office and its agents (saved work is kept)
 #   agent-office restart          stop, then start
@@ -13,6 +15,8 @@
 #   agent-office logs [-f]        the office's log (-f follows it)
 #   agent-office voice ...        the office's own voice command: on, off, host, keys on|off|status (voice --help)
 #
+#   agent-office tailscale        sign this machine in to Tailscale, over which the offices link, and give the page an
+#                                 https address there (scripts/install-tailscale.sh); once per machine, asks for sudo
 #   agent-office machine          this machine's id in the table below, if it is there
 #
 # An office that hosts the voices (agent-office voice host) has them with it: the voices, speech to text and the
@@ -31,7 +35,7 @@ say() { printf '%s\n' "$*"; }
 die() { printf 'agent-office: %s\n' "$*" >&2; exit 1; }
 
 # ---- the machine's office -------------------------------------------------------------------------
-# Each entry: port, host, install clone, branch, office state (AGENT_OFFICE_HOME), floors' clones, extra flags; UNIT, the
+# Each entry: port, the host an office from before Tailscale listened on, install clone, branch, office state (AGENT_OFFICE_HOME), floors' clones, extra flags; UNIT, the
 # systemd user unit it runs as (without one, a background process); NEEDS_PASSWORD=1, no start before one is chosen.
 machine_id() {
   if [[ -n "${AGENT_OFFICE_MACHINE:-}" ]]; then printf '%s' "$AGENT_OFFICE_MACHINE"; return; fi
@@ -46,7 +50,8 @@ MACHINE="$(machine_id)"
 case "$MACHINE" in
   x230)
     PORT=4700
-    HOST=0.0.0.0
+    # Before the offices linked over Tailscale only (host_now).
+    OLD_HOST=0.0.0.0
     INSTALL="$HOME/agent-office-x230"
     BRANCH=dev
     OFFICE_HOME="$HOME/.agent-office-x230"
@@ -57,8 +62,7 @@ case "$MACHINE" in
     ;;
   masterpad)
     PORT=5000
-    # The LAN and the tailnet: the other offices reach it, and the voices, here.
-    HOST=0.0.0.0
+    OLD_HOST=127.0.0.1
     INSTALL="$HOME/agent-office-masterpad"
     BRANCH=dev
     OFFICE_HOME="$HOME/.agent-office-masterpad"
@@ -80,6 +84,12 @@ STATE="${XDG_STATE_HOME:-$HOME/.local/state}/agent-office"
 LOG="$STATE/office.log"
 PASSFILE="${OFFICE_HOME:-}/password"
 SELF="$(readlink -f "$0")"
+SCRIPTS="$(dirname "$SELF")/../../scripts"
+# What a version that links over Tailscale only has, as source and built.
+TAILNET=src/server/tailnet-listener.ts TAILNET_BUILT=dist/server/server/tailnet-listener.js
+tailscale_check() { "$SCRIPTS/tailscale-check.py" --me "$MACHINE" --port "$PORT" "$@"; }
+# This machine itself and its Tailscale addresses, nothing else; an older version doesn't know how.
+host_now() { if [[ -f "$INSTALL/$TAILNET_BUILT" ]]; then printf tailnet; else printf '%s' "$OLD_HOST"; fi; }
 
 need_machine() {
   [[ -n "${PORT:-}" ]] || die "no office profile for machine '${MACHINE:-unknown}': add it to the table in $0, or set AGENT_OFFICE_MACHINE"
@@ -162,6 +172,15 @@ cmd_status() {
   else
     say "office    stopped (port $PORT)"
   fi
+  local wrong page
+  if wrong="$(tailscale_check)"; then
+    page="$(tailscale_check --page)"
+    say "tailscale on${page:+, from elsewhere: $page}"
+  else
+    say "tailscale"
+    say "  ${wrong//$'\n'/$'\n'  }"
+    say "  or let this do it: agent-office tailscale"
+  fi
   if ((${NEEDS_PASSWORD:-0})) && [[ ! -s "$PASSFILE" ]]; then say "password  not set: agent-office password"; fi
   if hosts_voices; then
     local row
@@ -203,19 +222,39 @@ cmd_install() {
   install_cli
   install_tools
   voice_keys
+  tailscale_check --links || say "The office runs without that, but links to no other: agent-office tailscale"
   say "installed. Start it with: agent-office start"
+}
+
+cmd_tailscale() {
+  need_machine
+  exec "$SCRIPTS/install-tailscale.sh" --me "$MACHINE" --port "$PORT"
+}
+
+# An office that takes the version linking over Tailscale only loses every office that isn't on it.
+may_link() {
+  [[ "$1" != --anyway ]] || return 0
+  [[ ! -f "$INSTALL/$TAILNET" ]] || return 0
+  git -C "$INSTALL" cat-file -e "FETCH_HEAD:$TAILNET" 2>/dev/null || return 0
+  local wrong
+  if wrong="$(tailscale_check --links)"; then return 0; fi
+  die "nothing was changed. From this version on the offices link over Tailscale only, and:
+$wrong
+Put that right (here: agent-office tailscale), then update. Or go on without those offices: agent-office update --anyway"
 }
 
 cmd_update() {
   need_machine
+  [[ -z "${1:-}" || "$1" == --anyway ]] || die "update takes only --anyway"
   [[ -d "$INSTALL/.git" ]] || die "not installed: run agent-office install"
   [[ -z "$(git -C "$INSTALL" status --porcelain)" ]] || die "$INSTALL has local changes; update refuses to touch them"
   local was_running=0
   if running; then was_running=1; fi
-  # Stopped before anything under the clone changes: the running office loads its code and modules from it.
-  if ((was_running)); then cmd_stop; fi
   say "==> Fetching $BRANCH"
   git -C "$INSTALL" fetch origin "$BRANCH"
+  may_link "${1:-}"
+  # Stopped before any file of the clone changes: the running office loads its code and modules from it.
+  if ((was_running)); then cmd_stop; fi
   # A clone on another branch (an older install on main) moves to this one; it must only move forward.
   if [[ "$(git -C "$INSTALL" branch --show-current)" != "$BRANCH" ]]; then
     git -C "$INSTALL" merge-base --is-ancestor HEAD FETCH_HEAD \
@@ -251,7 +290,7 @@ cmd_serve() {
   fi
   # AGENT_OFFICE_INSTALLED: an installed office, which records its home in ~/.config/agent-office/dir for office-tasks.
   exec env "${EXTRA_ENV[@]}" AGENT_OFFICE_INSTALLED=1 AGENT_OFFICE_HOME="$OFFICE_HOME" AGENT_OFFICE_PROJECTS="$PROJECTS" PORT="$PORT" \
-    node bin/agent-office.js --port "$PORT" --host "$HOST" "${EXTRA_ARGS[@]}"
+    node bin/agent-office.js --port "$PORT" --host "$(host_now)" "${EXTRA_ARGS[@]}"
 }
 
 cmd_start() {
@@ -263,7 +302,7 @@ cmd_start() {
     return 0
   fi
   if ((${NEEDS_PASSWORD:-0})) && [[ ! -s "$PASSFILE" ]]; then
-    die "it can be reached from the network, so it needs a password first: agent-office password"
+    die "it can be reached from your other machines, so it needs a password first: agent-office password"
   fi
   mkdir -p "$STATE" "$OFFICE_HOME" "$PROJECTS"
   (
@@ -354,11 +393,12 @@ usage() {
 Usage: agent-office <command>
 
   install               clone the office, build it, install the worker tools (asks for sudo)
-  update                fast-forward to the branch, rebuild, restart if it was running
+  update [--anyway]     fast-forward to the branch, rebuild, restart if it was running
   start | run           start the office in the background
   stop | exit | quit    stop the office and its agents (saved work is kept)
   restart               stop, then start
   status                whether it runs, and where; and the voices, if this office hosts them
+  tailscale             sign in to Tailscale, over which the offices link (once per machine)
   password              set the sign-in password, which every start uses
   logs [-f]             the log; -f follows it
   voice ...             talk to the office: on, off, keys on|off|status (voice --help)
@@ -369,7 +409,8 @@ EOF
 if (($# == 0)) && [[ "$(basename "$0")" == office ]]; then set -- status; fi
 case "${1:-}" in
   install) cmd_install ;;
-  update) cmd_update ;;
+  update) shift; cmd_update "${1:-}" ;;
+  tailscale) cmd_tailscale ;;
   start | run) cmd_start ;;
   stop | exit | quit) cmd_stop ;;
   restart) cmd_stop; cmd_start ;;

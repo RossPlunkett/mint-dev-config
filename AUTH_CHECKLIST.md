@@ -7,7 +7,8 @@ The bootstrap records software and portable preferences, not application login s
 ## Remote access prerequisite
 
 - [ ] Install Linux Mint 22.3 x86-64 normally; leave Cinnamon installed.
-- [ ] Install Tailscale on the fresh machine and join the Tailnet with `sudo tailscale up`.
+- [ ] Install Tailscale on the fresh machine and join the Tailnet with `sudo tailscale up`. Once this repository is there, `./scripts/install-tailscale.sh` (`agent-office tailscale` on a machine with an office) makes it last: start at boot, the machine's name, SSH, no sudo.
+- [ ] Switch off the machine's key expiry at https://login.tailscale.com/admin/machines (its menu, **Disable key expiry**). An expired key cuts it off after some months.
 - [ ] Establish SSH access: either install/enable OpenSSH server and authorize the approved public key, or enable Tailscale SSH with `sudo tailscale set --ssh` and configure the Tailnet SSH access policy. Do not copy private keys.
 - [ ] Verify the remote login and sudo access before attempting bootstrap. Keep an existing access path open while changing network or session settings.
 

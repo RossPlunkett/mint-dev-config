@@ -74,6 +74,31 @@ else
     failures=$((failures + 1))
 fi
 
+# Tailscale, over which this machine's Agent Office links to the others (scripts/install-tailscale.sh).
+if command -v tailscale >/dev/null 2>&1; then
+    if systemctl -q is-enabled tailscaled 2>/dev/null; then
+        printf 'ok   Tailscale starts with the machine\n'
+    else
+        printf 'MISS Tailscale at boot (scripts/install-tailscale.sh)\n'
+        failures=$((failures + 1))
+    fi
+    office="$("$ROOT/dotfiles/local-bin/agent-office" machine 2>/dev/null)"
+    if wrong="$("$ROOT/scripts/tailscale-check.py" ${office:+--me "$office"})"; then
+        printf 'ok   Tailscale signed in\n'
+        if ! tailscale debug prefs 2>/dev/null | grep -q "\"OperatorUser\": *\"$(id -un)\""; then
+            printf 'MISS Tailscale answers this user without sudo (scripts/install-tailscale.sh)\n'
+            failures=$((failures + 1))
+        fi
+        if tailscale status --json 2>/dev/null | python3 -c 'import json, sys; sys.exit(0 if (json.load(sys.stdin).get("Self") or {}).get("KeyExpiry") else 1)'; then
+            printf 'MISS key expiry is on: this machine drops out of Tailscale after some months. Disable it at https://login.tailscale.com/admin/machines\n'
+            failures=$((failures + 1))
+        fi
+    else
+        printf 'MISS Tailscale (scripts/install-tailscale.sh)\n%s\n' "$wrong"
+        failures=$((failures + 1))
+    fi
+fi
+
 if ((failures)); then
     printf '\nDoctor found %d missing command(s).\n' "$failures" >&2
     exit 1

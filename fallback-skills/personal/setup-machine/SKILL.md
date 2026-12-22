@@ -21,7 +21,7 @@ Before step 1, show the list of step titles so they can skip ahead.
 
 1. **Google account 1 in Chrome.** Open Chrome, click the profile icon top right, sign in with the first Google account and turn on sync.
 2. **Google account 2 in Chrome.** Profile icon, **Add Chrome profile**, sign in with the second account. A separate profile keeps the two apart.
-3. **Tailscale.** `sudo tailscale up`, then open the link it prints.
+3. **Tailscale.** In the mint-dev-config checkout, `./scripts/install-tailscale.sh` (`agent-office tailscale` where this machine has an Agent Office), then open the link it prints and sign in with the account the other machines use. Then https://login.tailscale.com/admin/machines: find this machine, open its menu, **Disable key expiry**.
 4. **Claude Code.** `claude auth login`. Already done if you are Claude reading this: say so and go on.
 5. **Codex.** `codex login`, choose the ChatGPT sign-in.
 6. **OpenAI in Pi.** Run `pi`, type `/login`, choose OpenAI (ChatGPT).

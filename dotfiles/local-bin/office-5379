@@ -5,6 +5,9 @@
 #   office-5379 install       clone origin/dev into the install clone and build it (npm ci)
 #   office-5379 update        stop it if running, fast-forward the install clone to origin/dev,
 #                             build it again, and start it again if it was running
+#                             a version that links over Tailscale only is refused while Tailscale
+#                             isn't up here or an office isn't on it; --anyway takes it nevertheless
+#   office-5379 tailscale     sign in to Tailscale, over which the offices link (once; asks for sudo)
 #   office-5379 start | run   start it in the background (opens the browser, signed in)
 #   office-5379 quit | exit | stop   stop it and everything it started
 #   office-5379 status        is it running, where, and its log
@@ -29,6 +32,11 @@ export PORT=${PORT:-4900}
 PIDFILE=$AGENT_OFFICE_HOME/office-5379.pid
 LOG=$AGENT_OFFICE_HOME/office-5379.log
 PASSFILE=$AGENT_OFFICE_HOME/password
+
+# The offices link over Tailscale only from the version that has this file, as source and built.
+SCRIPTS="$(dirname "$(readlink -f "$0")")/../../scripts"
+TAILNET=src/server/tailnet-listener.ts TAILNET_BUILT=dist/server/server/tailnet-listener.js
+tailscale_check() { "$SCRIPTS/tailscale-check.py" --me inspiron --port "$PORT" "$@"; }
 
 running() { [[ -s $PIDFILE ]] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; }
 
@@ -65,11 +73,15 @@ update() {
     use_node
     cd "$INSTALL"
     [[ -z $(git status --porcelain) ]] || { echo "office-5379: $INSTALL has local changes; it is an install clone, so commit or clean them first" >&2; exit 2; }
-    local was_running=0
+    local was_running=0 wrong
     running && was_running=1
-    (( was_running )) && quit
     echo "office-5379: updating $INSTALL to origin/dev"
     git fetch origin dev
+    if [[ ${1:-} != --anyway && ! -f $TAILNET ]] && git cat-file -e "origin/dev:$TAILNET" 2>/dev/null && ! wrong=$(tailscale_check --links); then
+        printf 'office-5379: nothing was changed. From this version on the offices link over Tailscale only, and:\n%s\nPut that right (here: office-5379 tailscale), then update. Or go on without those offices: office-5379 update --anyway\n' "$wrong" >&2
+        exit 2
+    fi
+    (( was_running )) && quit
     # An older clone on main moves to dev, forward only.
     if [[ $(git branch --show-current) != dev ]]; then
         git merge-base --is-ancestor HEAD origin/dev || { echo "office-5379: $INSTALL has commits origin/dev lacks; update only moves forward" >&2; exit 2; }
@@ -95,8 +107,11 @@ start() {
     # The chosen password (office-5379 password). Without it the office generates one, shown once in the log.
     if [[ -s $PASSFILE ]]; then export AGENT_OFFICE_PASSWORD; AGENT_OFFICE_PASSWORD=$(cat "$PASSFILE"); fi
     cd "$INSTALL"
+    # This machine and its Tailscale addresses; an older version keeps to this machine.
+    local host=()
+    [[ ! -f $TAILNET_BUILT ]] || host=(--host tailnet)
     # Own session, so quit stops the office and every worker process it started.
-    setsid nohup npm start -- --port "$PORT" "$@" >>"$LOG" 2>&1 </dev/null &
+    setsid nohup npm start -- --port "$PORT" ${host[@]+"${host[@]}"} "$@" >>"$LOG" 2>&1 </dev/null &
     echo $! >"$PIDFILE"
     echo "office-5379 starting on http://localhost:$PORT (pid $!, log $LOG)"
     echo "The sign-in link and password are printed in the log: office-5379 log"
@@ -134,12 +149,13 @@ password() {
 cmd=${1:-start}; (($#)) && shift
 case "$cmd" in
     install) install ;;
-    update) update ;;
+    update) update "$@" ;;
+    tailscale) exec "$SCRIPTS/install-tailscale.sh" --me inspiron --port "$PORT" ;;
     password) password ;;
     voice) voice "$@" ;;
     start|run) start "$@" ;;
     quit|exit|stop) quit ;;
-    status) if running; then echo "running (pid $(cat "$PIDFILE")) on http://localhost:$PORT, log $LOG"; else echo 'not running'; fi ;;
+    status) if running; then echo "running (pid $(cat "$PIDFILE")) on http://localhost:$PORT, log $LOG"; else echo 'not running'; fi; tailscale_check || echo 'or let this do it: office-5379 tailscale' ;;
     log) exec tail -n 50 -f "$LOG" ;;
     *) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

@@ -62,6 +62,8 @@ setsid "$@" >"$WORK/log" 2>&1 </dev/null &
 echo $! >"$WORK/on/$unit"'
 stub node 'env >"$WORK/env"; echo "$*" >"$WORK/args"; trap "exit 0" TERM; while :; do sleep 0.1; done'
 stub curl 'for f in "$WORK"/on/agent-office-masterpad.service; do [[ -e "$f" && -e "$WORK/args" ]]; done'
+stub tailscale 'cat "$WORK/tailscale"'
+echo '{"BackendState": "NeedsLogin"}' >"$work/tailscale"
 export AGENT_OFFICE_MACHINE=masterpad
 unit=agent-office-masterpad.service keys=agent-office-voice-keys.service
 install="$HOME/agent-office-masterpad" data="$HOME/.agent-office-masterpad"
@@ -83,7 +85,7 @@ pass 'an office on the network does not start before it has a password of its ow
 
 AGENT_OFFICE_UNLOCKED=1 "$prog" start >/dev/null
 [[ "$(on)" == "$unit " ]] || fail "started without voices, there run: $(on)"
-[[ "$(cat "$work/args")" == 'bin/agent-office.js --port 5000 --host 0.0.0.0 --no-open' ]] || fail "the office got: $(cat "$work/args")"
+[[ "$(cat "$work/args")" == 'bin/agent-office.js --port 5000 --host 127.0.0.1 --no-open' ]] || fail "an office from before Tailscale got: $(cat "$work/args")"
 for want in AGENT_OFFICE_ME=masterpad AGENT_OFFICE_MACHINE=masterpad AGENT_OFFICE_INSTALLED=1 AGENT_OFFICE_N8N=off PORT=5000 \
     "AGENT_OFFICE_HOME=$data" "AGENT_OFFICE_PROJECTS=$HOME/office-masterpad/floors" 'AGENT_OFFICE_PASSWORD=long enough'; do
     grep -qxF "$want" "$work/env" || fail "the office runs without $want"
@@ -93,6 +95,11 @@ done
 grep -q 'StartLimitBurst=' "$work/runs" || fail 'an office that keeps failing is started again forever'
 "$prog" stop >/dev/null
 [[ -z "$(on)" ]] || fail "after stop there run: $(on)"
+touch "$install/dist/server/server/tailnet-listener.js"
+rm "$work/args"
+"$prog" start >/dev/null
+[[ "$(cat "$work/args")" == *' --host tailnet '* ]] || fail "the office listens elsewhere than here and on Tailscale: $(cat "$work/args")"
+"$prog" stop >/dev/null
 ! grep -q voice "$work/calls" || fail 'an office that hosts no voices touched them'
 pass 'the office runs under systemd as masterpad, with its password, never unlocked'
 
@@ -107,7 +114,7 @@ printf '{\n  "mode": "host"\n}\n' >"$data/.agent-office/voice.json"
 # An older install, or one moved over from another office, put them in startup.
 grep -qxF -- '--user disable -q voice-speak.service voice-listen.service' "$work/calls" || fail 'the voices still start at boot'
 printf '[Unit]\nConditionPathExists=/another/.agent-office/voice.json\n' >"$HOME/.config/systemd/user/$keys"
-[[ "$("$prog" start)" == *'already running'* && "$(wc -l <"$work/runs")" == 2 ]] || fail 'a second office started'
+[[ "$("$prog" start)" == *'already running'* && "$(wc -l <"$work/runs")" == 3 ]] || fail 'a second office started'
 [[ ! -e "$work/on/$keys" && "$("$prog" status)" == *"not this office's"* ]] || fail "another office's number pad was taken"
 printf '[Unit]\nConditionPathExists=%s/.agent-office/voice.json\n' "$data" >"$HOME/.config/systemd/user/$keys"
 "$prog" restart >/dev/null
