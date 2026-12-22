@@ -1,11 +1,27 @@
 #!/usr/bin/env bash
 # Failure paths of dotfiles/local-bin/agent-office, in scratch directories: it never signals an office
-# it did not start from its own install clone, so a running office is never touched here.
+# it did not start from its own install clone, so a running office is never touched here. Then a whole day of one that
+# hosts the voices, with stand-ins for systemd, node and curl: no real service is ever asked for.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 prog="$ROOT/dotfiles/local-bin/agent-office"
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+trap 'kill $(cat "$work"/on/* 2>/dev/null) 2>/dev/null || true; rm -rf "$work"' EXIT
+mkdir -p "$work/bin" "$work/home"
+unset "${!AGENT_OFFICE_@}" DISPLAY XAUTHORITY XDG_CONFIG_HOME XDG_STATE_HOME
+export HOME="$work/home" PATH="$work/bin:$PATH" WORK="$work" AGENT_OFFICE_MACHINE=x230
+stub() { printf '#!/usr/bin/env bash\n%s\n' "$2" >"$work/bin/$1"; chmod +x "$work/bin/$1"; }
+# Every unit is a file in $work/on while it runs. The office's holds the process it is.
+mkdir "$work/on"
+stub systemctl 'echo "$*" >>"$WORK/calls"
+shift; [[ "$1" == -q ]] && shift; verb="$1"; shift
+for unit in "$@"; do
+    case "$verb" in
+        start | restart) touch "$WORK/on/$unit" ;;
+        stop) [[ ! -s "$WORK/on/$unit" ]] || kill -TERM "$(cat "$WORK/on/$unit")"; rm -f "$WORK/on/$unit" ;;
+        is-active) [[ -e "$WORK/on/$unit" ]] && echo active || { echo inactive; exit 3; } ;;
+    esac
+done'
 fail() { printf 'not ok - %s\n' "$1" >&2; exit 1; }
 pass() { printf 'ok - %s\n' "$1"; }
 
@@ -27,3 +43,89 @@ pass 'help lists run/start and exit/quit aliases'
 
 grep -q 'env "${EXTRA_ENV\[@\]}" AGENT_OFFICE_INSTALLED=1 ' "$prog" || fail 'start marks the office as installed'
 pass 'start marks the office as installed, so it records its home for office-tasks'
+
+# ---- an office that hosts the voices, under systemd ------------------------------------------------
+stub systemd-run 'echo "$*" >>"$WORK/runs"
+while (($#)); do
+    case "$1" in
+        --unit=*) unit="${1#*=}"; shift ;;
+        -E) export "${2?}"; shift 2 ;;
+        -p) shift 2 ;;
+        -*) shift ;;
+        *) break ;;
+    esac
+done
+export PATH="$WORK/bin:$PATH"
+setsid "$@" >"$WORK/log" 2>&1 </dev/null &
+echo $! >"$WORK/on/$unit"'
+stub node 'env >"$WORK/env"; echo "$*" >"$WORK/args"; trap "exit 0" TERM; while :; do sleep 0.1; done'
+stub curl 'for f in "$WORK"/on/agent-office-masterpad.service; do [[ -e "$f" && -e "$WORK/args" ]]; done'
+export AGENT_OFFICE_MACHINE=masterpad
+unit=agent-office-masterpad.service keys=agent-office-voice-keys.service
+install="$HOME/agent-office-masterpad" data="$HOME/.agent-office-masterpad"
+mkdir -p "$install/dist/server/server" "$data/.agent-office" "$HOME/.config/systemd/user"
+touch "$install/dist/server/server/cli.js"
+ln -s "$prog" "$work/bin/office"
+on() { ls "$work/on" | tr '\n' ' '; }
+
+[[ "$("$prog" machine)" == masterpad ]] || fail 'masterpad is not in the table'
+if out=$("$prog" start 2>&1); then fail 'an office on the network started without a password'; fi
+[[ "$out" == *'agent-office password'* && ! -e "$work/runs" ]] || fail "start without a password says: $out"
+if printf 'long enough\nnot the same\n' | "$prog" password >/dev/null 2>&1; then fail 'two different passwords were taken'; fi
+if printf 'short\nshort\n' | "$prog" password >/dev/null 2>&1; then fail 'a short password was taken'; fi
+printf 'long enough\nlong enough\n' | "$prog" password >/dev/null
+[[ "$(cat "$data/password")" == 'long enough' && "$(stat -c %a "$data/password")" == 600 ]] || fail 'the password is not kept for this user alone'
+pass 'an office on the network does not start before it has a password of its own'
+
+AGENT_OFFICE_UNLOCKED=1 "$prog" start >/dev/null
+[[ "$(on)" == "$unit " ]] || fail "started without voices, there run: $(on)"
+[[ "$(cat "$work/args")" == 'bin/agent-office.js --port 5000 --host 0.0.0.0 --no-open' ]] || fail "the office got: $(cat "$work/args")"
+for want in AGENT_OFFICE_ME=masterpad AGENT_OFFICE_MACHINE=masterpad AGENT_OFFICE_INSTALLED=1 AGENT_OFFICE_N8N=off PORT=5000 \
+    "AGENT_OFFICE_HOME=$data" "AGENT_OFFICE_PROJECTS=$HOME/office-masterpad/floors" 'AGENT_OFFICE_PASSWORD=long enough'; do
+    grep -qxF "$want" "$work/env" || fail "the office runs without $want"
+done
+! grep -q AGENT_OFFICE_UNLOCKED "$work/env" || fail 'the office runs unlocked'
+! grep -q 'long enough' "$work/runs" || fail 'the password is on a command line'
+"$prog" stop >/dev/null
+[[ -z "$(on)" ]] || fail "after stop there run: $(on)"
+! grep -q voice "$work/calls" || fail 'an office that hosts no voices touched them'
+pass 'the office runs under systemd as masterpad, with its password, never unlocked'
+
+printf '{\n  "mode": "host"\n}\n' >"$data/.agent-office/voice.json"
+"$prog" start >/dev/null
+[[ "$(on)" == "$unit voice-listen.service voice-speak.service " ]] || fail "started with voices, there run: $(on)"
+printf '[Unit]\nConditionPathExists=/another/.agent-office/voice.json\n' >"$HOME/.config/systemd/user/$keys"
+[[ "$("$prog" start)" == *'already running'* && "$(wc -l <"$work/runs")" == 2 ]] || fail 'a second office started'
+[[ ! -e "$work/on/$keys" && "$("$prog" status)" == *"not this office's"* ]] || fail "another office's number pad was taken"
+printf '[Unit]\nConditionPathExists=%s/.agent-office/voice.json\n' "$data" >"$HOME/.config/systemd/user/$keys"
+"$prog" restart >/dev/null
+[[ "$(on)" == "$unit $keys voice-listen.service voice-speak.service " ]] || fail "with the number pad, there run: $(on)"
+[[ "$(office)" == *running*'voices    on'*'speech    on'*'numberpad on'* ]] || fail "status says: $(office)"
+: >"$work/calls"
+office stop >/dev/null
+[[ -z "$(on)" ]] || fail "after stop there run: $(on)"
+[[ "$(grep ' stop ' "$work/calls" | tr '\n' ',')" == "--user stop $keys,--user stop $unit,--user stop voice-speak.service voice-listen.service," ]] || fail "stopped in this order: $(cat "$work/calls")"
+[[ "$(office)" == *stopped*'voices    off'* ]] || fail "status after stop says: $(office)"
+! grep -qE 'enable|WantedBy' "$work/calls" "$work/runs" || fail 'something was put in startup'
+pass 'the voices, speech to text and the number pad start and stop with the office that hosts them'
+
+# ---- installing the voices: at boot for dictation alone, with the office where one hosts them ---------
+for command in ffmpeg uv; do stub "$command" ''; done
+stub nvidia-smi 'exit 1'
+: >"$work/calls"
+"$ROOT/scripts/install-voice.sh" >/dev/null
+grep -q 'disable voice-listen.service' "$work/calls" && ! grep -q ' enable ' "$work/calls" && [[ -z "$(on)" ]] || fail 'the voices were put in startup beside an office that hosts them'
+rm "$data/.agent-office/voice.json"
+"$ROOT/scripts/install-voice.sh" >/dev/null
+grep -q ' enable voice-listen.service' "$work/calls" && [[ -e "$work/on/voice-listen.service" ]] || fail 'dictation without an office does not start with the machine'
+pass 'dictation alone starts with the machine; the voices of an office come with it'
+
+# ---- the short name ---------------------------------------------------------------------------------
+links="$work/links"
+mkdir "$links"
+HOME="$links" "$ROOT/install-config.sh" --no-dconf >/dev/null 2>&1
+[[ "$(readlink "$links/.local/bin/office")" == "$prog" && "$(readlink "$links/.local/bin/agent-office")" == "$prog" ]] || fail 'office is not agent-office on masterpad'
+rm -r "$links"; mkdir "$links"
+AGENT_OFFICE_MACHINE=other HOME="$links" "$ROOT/install-config.sh" --no-dconf >/dev/null 2>&1
+[[ ! -e "$links/.local/bin/office" && "$(readlink "$links/.local/bin/agent-office")" == */office-5379 ]] || fail 'another machine lost its own launcher'
+pass 'office is the short name on masterpad only'

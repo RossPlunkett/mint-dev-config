@@ -6,14 +6,23 @@
 #   agent-office update           fast-forward the install to origin's branch (dev), rebuild, restart it if it was running
 #   agent-office start | run      start the office in the background on this machine's port
 #   agent-office stop | exit | quit   stop the office and its agents (saved work is kept)
+#   agent-office restart          stop, then start
 #   agent-office status           whether it runs, where, and its install
+#   agent-office password         set the sign-in password (typed twice, not echoed, at least 8 characters); kept in the
+#                                 office's state folder, mode 600, and used by every start
 #   agent-office logs [-f]        the office's log (-f follows it)
 #   agent-office voice ...        the office's own voice command: on, off, host, keys on|off|status (voice --help)
 #
+#   agent-office machine          this machine's id in the table below, if it is there
+#
+# An office that hosts the voices (agent-office voice host) has them with it: the voices, speech to text and the
+# number pad start and stop with the office, here and nowhere else, never at boot or login. Status shows them.
+#
 # The port, install directory, state and data belong to the machine, not the program: the table below
-# is keyed by the DMI product ("ThinkPad X230" -> x230), or AGENT_OFFICE_MACHINE names one. An office
+# is keyed by the DMI product ("ThinkPad X230" -> x230, "Alienware m15 R3" -> masterpad), or AGENT_OFFICE_MACHINE names one. An office
 # started by hand from the same install directory is found and stopped too; nothing else is touched,
-# and the development checkout (~/dev/new-agent-office) is never run as an office.
+# and the development checkout (~/dev/new-agent-office) is never run as an office. On masterpad, where this program is
+# also called office, the office is a unit of systemd's user manager and is started again if it crashes.
 #
 # Overrides (for tests): AGENT_OFFICE_MACHINE, AGENT_OFFICE_INSTALL_DIR, AGENT_OFFICE_REPO, AGENT_OFFICE_BRANCH.
 set -euo pipefail
@@ -22,12 +31,14 @@ say() { printf '%s\n' "$*"; }
 die() { printf 'agent-office: %s\n' "$*" >&2; exit 1; }
 
 # ---- the machine's office -------------------------------------------------------------------------
-# Each entry: port, host, install clone, branch, office state (AGENT_OFFICE_HOME), floors' clones, extra flags.
+# Each entry: port, host, install clone, branch, office state (AGENT_OFFICE_HOME), floors' clones, extra flags; UNIT, the
+# systemd user unit it runs as (without one, a background process); NEEDS_PASSWORD=1, no start before one is chosen.
 machine_id() {
   if [[ -n "${AGENT_OFFICE_MACHINE:-}" ]]; then printf '%s' "$AGENT_OFFICE_MACHINE"; return; fi
-  case "$(tr '[:upper:] ' '[:lower:]-' </sys/class/dmi/id/product_version 2>/dev/null || true)" in
-    thinkpad-x230) printf 'x230' ;;
-    *) printf '' ;;
+  # ThinkPads have their name in the version, others in the name.
+  case "$(cat /sys/class/dmi/id/product_version /sys/class/dmi/id/product_name 2>/dev/null | tr '[:upper:] \n' '[:lower:]-,' || true)" in
+    *thinkpad-x230,*) printf 'x230' ;;
+    *alienware-m15-r3,*) printf 'masterpad' ;;
   esac
 }
 
@@ -44,6 +55,20 @@ case "$MACHINE" in
     EXTRA_ENV=(AGENT_OFFICE_MACHINE=x230 AGENT_OFFICE_N8N=off)
     EXTRA_ARGS=(--max-workers 2 --no-open)
     ;;
+  masterpad)
+    PORT=5000
+    # The LAN and the tailnet: the other offices reach it, and the voices, here.
+    HOST=0.0.0.0
+    INSTALL="$HOME/agent-office-masterpad"
+    BRANCH=dev
+    OFFICE_HOME="$HOME/.agent-office-masterpad"
+    PROJECTS="$HOME/office-masterpad/floors"
+    # How many workers it seats is the office's own profile (src/server/machines/masterpad.ts).
+    EXTRA_ENV=(AGENT_OFFICE_ME=masterpad AGENT_OFFICE_MACHINE=masterpad AGENT_OFFICE_N8N=off)
+    EXTRA_ARGS=(--no-open)
+    UNIT=agent-office-masterpad.service
+    NEEDS_PASSWORD=1
+    ;;
   *) ;; # no profile: help still works; every other command says so and stops
 esac
 # Overrides for tests and unusual installs (the defaults above stay the machine's).
@@ -53,6 +78,8 @@ BRANCH="${AGENT_OFFICE_BRANCH:-${BRANCH:-dev}}"
 DEV_CHECKOUT="$HOME/dev/new-agent-office"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/agent-office"
 LOG="$STATE/office.log"
+PASSFILE="${OFFICE_HOME:-}/password"
+SELF="$(readlink -f "$0")"
 
 need_machine() {
   [[ -n "${PORT:-}" ]] || die "no office profile for machine '${MACHINE:-unknown}': add it to the table in $0, or set AGENT_OFFICE_MACHINE"
@@ -86,6 +113,39 @@ PY
 
 is_up() { curl -s -o /dev/null -m 2 "http://localhost:$PORT/"; }
 
+# Whether an office runs, or its unit is about to start it again.
+running() { [[ -n "$(office_pids)" ]] || { [[ -n "${UNIT:-}" ]] && systemctl --user is-active "$UNIT" 2>/dev/null | grep -Eq '^(active|activating)'; }; }
+
+# ---- the voices, where this office hosts them ------------------------------------------------------
+VOICES=(voice-speak.service voice-listen.service)
+KEYS=agent-office-voice-keys.service
+hosts_voices() { grep -Eqs '"mode": *"host"' "$OFFICE_HOME/.agent-office/voice.json"; }
+# The number pad may be on for another office of this user, and then it's that one's.
+own_keys() { grep -qsF "ConditionPathExists=$(realpath -m "$OFFICE_HOME")/.agent-office/" "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$KEYS"; }
+
+# What systemd starts needs this desktop's display, which may be another one than last time.
+desktop_env() {
+  local name
+  for name in DISPLAY XAUTHORITY; do [[ -z "${!name:-}" ]] || systemctl --user import-environment "$name" || true; done
+}
+
+voices_start() {
+  hosts_voices || return 0
+  local units=("${VOICES[@]}") unit
+  if own_keys; then units+=("$KEYS"); fi
+  desktop_env
+  for unit in "${units[@]}"; do
+    systemctl --user reset-failed "$unit" 2>/dev/null || true
+    systemctl --user start "$unit" || say "$unit didn't start (journalctl --user -u $unit); the office is fine"
+  done
+  say "The voices need about ten seconds."
+}
+
+voices_stop() {
+  hosts_voices || return 0
+  systemctl --user stop "${VOICES[@]}" || say "the voices didn't stop: systemctl --user status ${VOICES[*]}"
+}
+
 # ---- commands -------------------------------------------------------------------------------------
 cmd_status() {
   need_machine
@@ -98,6 +158,15 @@ cmd_status() {
     say "office    running (PID ${pids// /,}) at http://localhost:$PORT/"
   else
     say "office    stopped (port $PORT)"
+  fi
+  if ((${NEEDS_PASSWORD:-0})) && [[ ! -s "$PASSFILE" ]]; then say "password  not set: agent-office password"; fi
+  if hosts_voices; then
+    local row
+    for row in "voices    ${VOICES[0]}" "speech    ${VOICES[1]}" "numberpad $KEYS"; do
+      if [[ "${row##* }" == "$KEYS" ]] && ! own_keys; then say "numberpad not this office's: agent-office voice keys on"
+      elif systemctl --user -q is-active "${row##* }"; then say "${row% *} on"
+      else say "${row% *} off"; fi
+    done
   fi
 }
 
@@ -121,7 +190,7 @@ voice_keys() {
 
 cmd_install() {
   need_machine
-  [[ -z "$(office_pids)" ]] || die "the office is running: agent-office stop first, then install (it rebuilds the clone it runs from)"
+  ! running || die "the office is running: agent-office stop first, then install (it rebuilds the clone it runs from)"
   if [[ ! -d "$INSTALL/.git" ]]; then
     say "==> Cloning $REPO ($BRANCH) into $INSTALL"
     git clone --branch "$BRANCH" "$REPO" "$INSTALL"
@@ -139,7 +208,7 @@ cmd_update() {
   [[ -d "$INSTALL/.git" ]] || die "not installed: run agent-office install"
   [[ -z "$(git -C "$INSTALL" status --porcelain)" ]] || die "$INSTALL has local changes; update refuses to touch them"
   local was_running=0
-  [[ -n "$(office_pids)" ]] && was_running=1
+  if running; then was_running=1; fi
   # Stopped before anything under the clone changes: the running office loads its code and modules from it.
   if ((was_running)); then cmd_stop; fi
   say "==> Fetching $BRANCH"
@@ -162,45 +231,86 @@ cmd_update() {
   if ((was_running)); then cmd_start; else say "the office was not running; start it with agent-office start"; fi
 }
 
+# The office itself, in place of this program: what start puts in the background.
+cmd_serve() {
+  need_machine
+  cd "$INSTALL"
+  if [[ -s "$HOME/.nvm/nvm.sh" ]]; then
+    export NVM_DIR="$HOME/.nvm"
+    # shellcheck disable=SC1091
+    source "$NVM_DIR/nvm.sh" >/dev/null && nvm use --silent default >/dev/null || true
+  fi
+  if [[ -s "$PASSFILE" ]]; then AGENT_OFFICE_PASSWORD="$(cat "$PASSFILE")"; export AGENT_OFFICE_PASSWORD; fi
+  # Never without a sign-in, whatever the environment says.
+  if ((${NEEDS_PASSWORD:-0})); then
+    unset AGENT_OFFICE_UNLOCKED
+    [[ -n "${AGENT_OFFICE_PASSWORD:-}" ]] || die "no password: agent-office password"
+  fi
+  # AGENT_OFFICE_INSTALLED: an installed office, which records its home in ~/.config/agent-office/dir for office-tasks.
+  exec env "${EXTRA_ENV[@]}" AGENT_OFFICE_INSTALLED=1 AGENT_OFFICE_HOME="$OFFICE_HOME" AGENT_OFFICE_PROJECTS="$PROJECTS" PORT="$PORT" \
+    node bin/agent-office.js --port "$PORT" --host "$HOST" "${EXTRA_ARGS[@]}"
+}
+
 cmd_start() {
   need_machine
   [[ -f "$INSTALL/dist/server/server/cli.js" ]] || die "not built: run agent-office install"
   if [[ -n "$(office_pids)" ]]; then
     say "already running at http://localhost:$PORT/ (no second office started)"
+    voices_start
     return 0
+  fi
+  if ((${NEEDS_PASSWORD:-0})) && [[ ! -s "$PASSFILE" ]]; then
+    die "it can be reached from the network, so it needs a password first: agent-office password"
   fi
   mkdir -p "$STATE" "$OFFICE_HOME" "$PROJECTS"
   (
     exec 9>"$STATE/lock"
     flock -w 10 9 || die "another agent-office command is busy"
-    cd "$INSTALL"
-    # AGENT_OFFICE_INSTALLED: an installed office, which records its home in ~/.config/agent-office/dir for office-tasks.
-    env "${EXTRA_ENV[@]}" AGENT_OFFICE_INSTALLED=1 AGENT_OFFICE_HOME="$OFFICE_HOME" AGENT_OFFICE_PROJECTS="$PROJECTS" PORT="$PORT" \
-      setsid nohup npm start -- --port "$PORT" --host "$HOST" "${EXTRA_ARGS[@]}" >>"$LOG" 2>&1 </dev/null 9>&- &
+    if [[ -n "${UNIT:-}" ]]; then
+      desktop_env
+      systemctl --user stop "$UNIT" 2>/dev/null || true
+      # Not a unit file: nothing is left of it when it stops, and nothing starts it at boot. The PATH is a terminal's.
+      systemd-run --user --quiet --collect --unit="$UNIT" --description="Agent Office on $MACHINE" \
+        -p Restart=on-failure -p RestartSec=5 -p TimeoutStopSec=40 \
+        -p StandardOutput="append:$LOG" -p StandardError="append:$LOG" \
+        -E PATH="$HOME/.local/bin:$HOME/.opencode/bin:/home/linuxbrew/.linuxbrew/bin:$HOME/.bun/bin:/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin" \
+        -E AGENT_OFFICE_MACHINE="$MACHINE" -E AGENT_OFFICE_INSTALL_DIR="$INSTALL" "$SELF" serve 9>&-
+    else
+      AGENT_OFFICE_MACHINE="$MACHINE" setsid nohup "$SELF" serve >>"$LOG" 2>&1 </dev/null 9>&- &
+    fi
   )
   for ((i = 0; i < 90; i++)); do
     if is_up; then
       say "running at http://localhost:$PORT/ (log: $LOG)"
+      voices_start
       return 0
     fi
     sleep 1
   done
+  # It would go on trying for as long as the machine is on.
+  if [[ -n "${UNIT:-}" ]]; then systemctl --user stop "$UNIT" 2>/dev/null || true; fi
   die "the office did not answer on port $PORT within 90 s; see $LOG"
 }
 
 cmd_stop() {
   need_machine
   local pids
-  pids=$(office_pids)
-  if [[ -z "$pids" ]]; then
+  if ! running; then
     say "not running"
+    if hosts_voices && own_keys; then systemctl --user stop "$KEYS" || true; fi
+    voices_stop
     return 0
   fi
   say "stopping the office and its agents (saved work is kept)"
+  # The number pad first, while there is an office to take what was just said.
+  if hosts_voices && own_keys; then systemctl --user stop "$KEYS" || true; fi
+  if [[ -n "${UNIT:-}" ]]; then systemctl --user stop "$UNIT" 2>/dev/null || true; fi
+  # Whatever was started by hand from the same install.
+  pids=$(office_pids)
   # shellcheck disable=SC2086
-  kill -TERM $pids 2>/dev/null || true
+  [[ -z "$pids" ]] || kill -TERM $pids 2>/dev/null || true
   for ((i = 0; i < 60; i++)); do
-    [[ -z "$(office_pids)" ]] && { say "stopped"; return 0; }
+    [[ -z "$(office_pids)" ]] && { voices_stop; say "stopped"; return 0; }
     sleep 1
   done
   die "still running after 60 s (PID $(office_pids | tr '\n' ' ')); it was sent SIGTERM only, so check it before doing more"
@@ -211,6 +321,20 @@ cmd_voice() {
   [[ -f "$INSTALL/dist/server/server/cli.js" ]] || die "not built: run agent-office install"
   cd "$INSTALL"
   exec env "${EXTRA_ENV[@]}" AGENT_OFFICE_HOME="$OFFICE_HOME" node bin/agent-office.js voice "$@"
+}
+
+cmd_password() {
+  need_machine
+  local first second
+  read -r -s -p "new office password (8+ characters): " first; echo
+  read -r -s -p "again: " second; echo
+  [[ "$first" == "$second" ]] || die "the two entries differ; nothing changed"
+  ((${#first} >= 8)) || die "at least 8 characters; nothing changed"
+  mkdir -p "$OFFICE_HOME"
+  rm -f "$PASSFILE"
+  (umask 077; printf '%s' "$first" >"$PASSFILE")
+  say "password saved in $PASSFILE"
+  if running; then cmd_stop; cmd_start; fi
 }
 
 cmd_logs() {
@@ -227,18 +351,26 @@ Usage: agent-office <command>
   update                fast-forward to the branch, rebuild, restart if it was running
   start | run           start the office in the background
   stop | exit | quit    stop the office and its agents (saved work is kept)
-  status                whether it runs, and where
+  restart               stop, then start
+  status                whether it runs, and where; and the voices, if this office hosts them
+  password              set the sign-in password, which every start uses
   logs [-f]             the log; -f follows it
   voice ...             talk to the office: on, off, keys on|off|status (voice --help)
 EOF
 }
 
+# Called office, on its own it says how things are.
+if (($# == 0)) && [[ "$(basename "$0")" == office ]]; then set -- status; fi
 case "${1:-}" in
   install) cmd_install ;;
   update) cmd_update ;;
   start | run) cmd_start ;;
   stop | exit | quit) cmd_stop ;;
+  restart) cmd_stop; cmd_start ;;
   status) cmd_status ;;
+  password) cmd_password ;;
+  machine) if [[ -n "${PORT:-}" ]]; then say "$MACHINE"; fi ;;
+  serve) cmd_serve ;;
   voice) shift; cmd_voice "$@" ;;
   logs) shift; cmd_logs "${1:-}" ;;
   "" | help | -h | --help) usage ;;

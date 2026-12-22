@@ -5,6 +5,8 @@ set -euo pipefail
 #   (default)   speech to text (voice-listen.service) for dictation (voice-type)
 #   --speak     also the voices (voice-speak.service): needs ~/dev/OmniVoice and an NVIDIA card
 #   --disable   stops both and removes the services; models and voices are kept
+# They start with the machine, except where an office hosts the voices (agent-office voice host): there they start and
+# stop with that office, and this only brings them up to date.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 mode="${1:-}"
 units="$HOME/.config/systemd/user"
@@ -45,6 +47,12 @@ if [[ "$mode" == --speak ]]; then
 fi
 
 systemctl --user daemon-reload
+if grep -Eqs '"mode": *"host"' "$HOME"/.agent-office-*/.agent-office/voice.json "$HOME/agent-office/.agent-office/voice.json"; then
+    for unit in "${enable[@]}"; do systemctl --user disable "$unit" 2>/dev/null || true; done
+    systemctl --user try-restart "${enable[@]}"
+    printf 'Installed %s. They start and stop with the office on this machine: agent-office start\n' "${enable[*]}"
+    exit 0
+fi
 systemctl --user enable "${enable[@]}"
 systemctl --user restart "${enable[@]}"
 printf 'Started %s. The first start downloads its model.\n' "${enable[*]}"

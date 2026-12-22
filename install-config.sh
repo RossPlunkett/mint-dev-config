@@ -56,9 +56,12 @@ link_file "$ROOT/dotfiles/local-bin/voice-type" "$HOME/.local/bin/voice-type"
 link_file "$ROOT/dotfiles/local-bin/num-lock" "$HOME/.local/bin/num-lock"
 link_file "$ROOT/dotfiles/local-bin/office-open" "$HOME/.local/bin/office-open"
 link_file "$ROOT/dotfiles/local-bin/office-5379" "$HOME/.local/bin/office-5379"
-# agent-office: the machine-table program on the X230, the 5379's own launcher elsewhere.
-if [[ "$(cat /sys/class/dmi/id/product_version 2>/dev/null)" == "ThinkPad X230" ]]; then
+# agent-office: the machine-table program on the machines in its table, the 5379's own launcher elsewhere.
+office_machine="$("$ROOT/dotfiles/local-bin/agent-office" machine)"
+if [[ -n "$office_machine" ]]; then
   link_file "$ROOT/dotfiles/local-bin/agent-office" "$HOME/.local/bin/agent-office"
+  # Its short name there.
+  [[ "$office_machine" != masterpad ]] || link_file "$ROOT/dotfiles/local-bin/agent-office" "$HOME/.local/bin/office"
 else
   link_file "$ROOT/dotfiles/local-bin/office-5379" "$HOME/.local/bin/agent-office"
 fi

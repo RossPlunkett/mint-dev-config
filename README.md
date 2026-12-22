@@ -102,6 +102,7 @@ A third login session, **bspwm**, sits beside Cinnamon and i3 without touching e
 - Only the text goes to Haiku, through your Claude sign-in, to be tidied. `VOICE_TYPE_RAW=1` skips that.
 - `--speak` also starts the voices for `agent-voice` and the office's crew (`voice-speak.service`, OmniVoice; wants an NVIDIA card). Voices live in `~/.agent-voice/voices/<name>/` and stay out of Git.
 - `--disable` removes both services. Bootstrap runs none of this.
+- Both start with the machine, except where its Agent Office hosts the voices (`agent-office voice host`): there they start and stop with the office ([Agent Office program](#agent-office-program)), and dictation works while it is on.
 
 ### The number pad and the Agent Office
 
@@ -109,6 +110,7 @@ With Num Lock on, the number pad belongs to the Agent Office, in every program: 
 
 - `scripts/install-voice-keys.sh` turns it on where an installed office has voice on (its own `agent-office voice keys on`), and changes nothing elsewhere. Bootstrap runs it, and so do `agent-office install` and `office-5379 install`. An office kept somewhere else: `./scripts/install-voice-keys.sh <checkout> <the folder it was started in>`.
 - On a new machine the office comes after bootstrap: turn its voice on (`agent-office voice on`), then run the script, or `agent-office voice keys on`, in a terminal on the desktop. `agent-office voice keys off` undoes it.
+- In an office that hosts the voices it starts and stops with the office, not with the desktop.
 - It needs X11 and `python3-xlib`, which bootstrap installs.
 
 ## Low-latency audio
@@ -145,7 +147,11 @@ This records a local marker at `~/.config/mint-dev-config/blender-software-rende
 
 ## Agent Office program
 
-`dotfiles/local-bin/agent-office` (linked to `~/.local/bin/agent-office` by `install-config.sh`) runs the office in `~/dev/new-agent-office`'s fork on this machine from the command line: `agent-office install` clones and builds the office into the machine's install clone and installs the worker tools (asks for sudo); `update` fast-forwards that clone to origin's `dev` (switching an older clone off `main`, forward only), rebuilds and restarts it if it was running; `start` (or `run`) starts it in the background; `stop` (or `exit`, `quit`) stops it and its agents, saved work kept; `status` and `logs [-f]` show it; `voice ...` is the office's own voice command. The port, install clone, office data and branch belong to the machine: the table in the script is keyed by the DMI product, so this ThinkPad X230 runs on port 4700 from `~/agent-office-x230`. An office started by hand from that clone is found and stopped too, and nothing else is ever signalled. `tests/test-agent-office.sh` covers the failure paths without touching a running office.
+`dotfiles/local-bin/agent-office` (linked to `~/.local/bin/agent-office` by `install-config.sh`) runs the office in `~/dev/new-agent-office`'s fork on this machine from the command line: `agent-office install` clones and builds the office into the machine's install clone and installs the worker tools (asks for sudo); `update` fast-forwards that clone to origin's `dev` (switching an older clone off `main`, forward only), rebuilds and restarts it if it was running; `start` (or `run`) starts it in the background; `stop` (or `exit`, `quit`) stops it and its agents, saved work kept; `status` and `logs [-f]` show it; `voice ...` is the office's own voice command. The port, install clone, office data and branch belong to the machine: the table in the script is keyed by the DMI product, so the ThinkPad X230 runs on port 4700 from `~/agent-office-x230`, and the Alienware m15 R3 (`masterpad`) on port 5000 from `~/agent-office-masterpad`, with its state in `~/.agent-office-masterpad` and its floors in `~/office-masterpad/floors`. An office started by hand from that clone is found and stopped too, and nothing else is ever signalled. `tests/test-agent-office.sh` covers the failure paths without touching a running office.
+
+- `agent-office password` sets the password the office is signed in to with, as `office-5379 password` does. On masterpad, which listens on the network, the office does not start without one.
+- **An office that hosts the voices** (`agent-office voice host`) has them with it, on any machine in the table: `start` also starts the voices, speech to text and the number pad (when `agent-office voice keys on` gave it to this office), `stop` stops them, and `status` shows them. None of them starts at boot or login, so the graphics card is free while the office is off.
+- **On masterpad** the office is a transient unit of systemd's user manager (`agent-office-masterpad.service`): it outlives the terminal, starts again when it crashes, and leaves nothing behind when stopped. It doesn't start at boot. `office` is short for `agent-office` there, and alone it shows the status.
 
 ## Exclusions and machine state
 
