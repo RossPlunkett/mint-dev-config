@@ -92,6 +92,15 @@ A third login session, **bspwm**, sits beside Cinnamon and i3 without touching e
 - Rendered files (`~/.config/rice/current/`) and display layouts stay local. Put xrandr lines for a particular desk in `~/.config/bspwm/local.sh`, which `bspwmrc` sources when present.
 - To add a rice, create `dotfiles/rice/themes/NAME/theme.env` with the same keys as the others and list its wallpapers in the manifest.
 
+## Talking to the machine
+
+`./scripts/install-voice.sh` adds dictation, like Wispr Flow: in bspwm press **number pad +**, talk, and press it again. What you said, without the ums, is typed wherever the cursor is. **Number pad -** drops it.
+
+- Speech becomes text on this machine (`voice-listen.service`, faster-whisper: the graphics card with an NVIDIA driver, else the CPU). Recordings are deleted at once.
+- Only the text goes to Haiku, through your Claude sign-in, to be tidied. `VOICE_TYPE_RAW=1` skips that.
+- `--speak` also starts the voices for `agent-voice` and the office's crew (`voice-speak.service`, OmniVoice; wants an NVIDIA card). Voices live in `~/.agent-voice/voices/<name>/` and stay out of Git.
+- `--disable` removes both services. Bootstrap runs none of this.
+
 ## Low-latency audio
 
 Bootstrap runs `scripts/install-audio.sh` so the Ross-o-Fone native host gets low latency out of the box. It does three things:

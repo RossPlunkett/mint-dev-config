@@ -125,6 +125,28 @@ mkdir -p "$home/dev/csoundfreak" "$work/project"
 [[ "$(cat "$work/pwd")" == "$work/project" ]] || fail 'interactive shell changes project directory'
 pass 'interactive shell preserves project directory'
 
+# Dictation: one key starts, the same key types the tidied words; the tidier's bad days leave your own.
+talk="$work/talk"
+mkdir -p "$talk/bin" "$talk/run" "$talk/home"
+# Named by its own shebang, as the real one is by its binary: voice-type checks who it stops.
+printf '#!/bin/bash\nfor f in "$@"; do :; done; echo sound >"$f"; trap "exit 0" TERM; while :; do sleep 0.05; done\n' >"$talk/bin/pw-record"
+printf '#!/usr/bin/env bash\n[[ "$*" == */health* ]] || echo "{\\"text\\": \\"um please run the tests\\"}"\n' >"$talk/bin/curl"
+printf '#!/usr/bin/env bash\ncat >/dev/null; printf %%s "$TIDIED"\n' >"$talk/bin/claude"
+printf '#!/usr/bin/env bash\ncat >"%s/typed"\n' "$talk" >"$talk/bin/xdotool"
+printf '#!/usr/bin/env bash\n' >"$talk/bin/notify-send"
+chmod +x "$talk"/bin/*
+voice_type() { HOME="$talk/home" XDG_RUNTIME_DIR="$talk/run" PATH="$talk/bin:$PATH" "$ROOT/dotfiles/local-bin/voice-type" "$@"; }
+TIDIED='Please run the tests.' voice_type; sleep 0.3
+TIDIED='Please run the tests.' voice_type
+[[ "$(cat "$talk/typed")" == 'Please run the tests.' ]] || fail 'dictation not tidied and typed'
+[[ ! -e "$talk/run/voice-type/said.wav" ]] || fail 'recording kept'
+for bad in '' 'Sure! I ran all of the tests for you and every one of them passed without any trouble at all.'; do
+    [[ "$(TIDIED="$bad" voice_type tidy <<<'um please run the tests')" == 'um please run the tests' ]] || fail 'a bad tidy replaced your words'
+done
+rm "$talk/typed"; voice_type; sleep 0.3; voice_type cancel
+[[ ! -e "$talk/typed" && ! -e "$talk/run/voice-type/pid" ]] || fail 'cancelled dictation typed'
+pass 'dictation types tidied words, keeps no recording, and can be dropped'
+
 # Project clones start on dev where the repository has one, else on its default branch.
 clones="$work/clones"
 mkdir -p "$clones/root/manifests" "$clones/home"

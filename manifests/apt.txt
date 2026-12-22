@@ -102,6 +102,7 @@ ranger
 yt-dlp
 
 # Media and recording
+ffmpeg
 cava
 kdenlive
 obs-studio
