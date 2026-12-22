@@ -128,6 +128,25 @@ office stop >/dev/null
 ! grep -qE 'enable|WantedBy' "$work/calls" "$work/runs" || fail 'something was put in startup'
 pass 'the voices, speech to text and the number pad start and stop with the office that hosts them'
 
+# However the office ends: for good, they go with it; for a crash it is started again from, they stay.
+grep -q "ExecStopPost=-$prog ended" "$work/runs" || fail 'nobody hears that the office ended'
+all="$keys voice-listen.service voice-speak.service"
+for u in $all; do touch "$work/on/$u"; done
+touch "$work/activating/$unit"
+"$prog" ended wait & waiting=$!
+sleep 2.5
+[[ "$(on)" == "$all " ]] || fail "after a crash there run: $(on)"
+rm "$work/activating/$unit"; touch "$work/on/$unit"
+wait "$waiting"
+[[ "$(on)" == "$unit $all " ]] || fail "started again, there run: $(on)"
+touch "$work/activating/$unit"
+"$prog" ended wait & waiting=$!
+sleep 1.5
+rm "$work/activating/$unit" "$work/on/$unit"
+wait "$waiting"
+[[ -z "$(on)" ]] || fail "after the last crash there run: $(on)"
+pass 'the voices go when the office ends for good, and stay for a crash it is started again from'
+
 # ---- installing the voices: at boot for dictation alone, with the office where one hosts them ---------
 for command in ffmpeg uv; do stub "$command" ''; done
 stub nvidia-smi 'exit 1'

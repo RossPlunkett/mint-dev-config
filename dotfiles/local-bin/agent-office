@@ -20,7 +20,8 @@
 #   agent-office machine          this machine's id in the table below, if it is there
 #
 # An office that hosts the voices (agent-office voice host) has them with it: the voices, speech to text and the
-# number pad start and stop with the office, here and nowhere else, never at boot or login. Status shows them.
+# number pad start and stop with the office, here and nowhere else, never at boot or login. Status shows them. Where the
+# office is a unit (masterpad) they also stop when it ends by itself, but not for a crash it is started again from.
 #
 # The port, install directory, state and data belong to the machine, not the program: the table below
 # is keyed by the DMI product ("ThinkPad X230" -> x230, "Alienware m15 R3" -> masterpad), or AGENT_OFFICE_MACHINE names one. An office
@@ -157,6 +158,27 @@ voices_start() {
 voices_stop() {
   hosts_voices || return 0
   systemctl --user stop "${VOICES[@]}" || say "the voices didn't stop: systemctl --user status ${VOICES[*]}"
+}
+
+# The office's unit runs this each time its office ends, however it does (ExecStopPost). When it ends for good (stopped,
+# done, or failed too often), the voices go with it; an office that systemd or somebody starts again keeps them. Which it
+# is, is only known a moment later, so that is waited for outside the unit, which couldn't go on meanwhile.
+office_ended() {
+  [[ -n "${UNIT:-}" ]] || return 0
+  if [[ "${1:-}" != wait ]]; then
+    exec systemd-run --user --quiet --collect -E AGENT_OFFICE_MACHINE="$MACHINE" -E AGENT_OFFICE_INSTALL_DIR="$INSTALL" "$SELF" ended wait
+  fi
+  local gone=0
+  while ((gone < 2)); do
+    case "$(systemctl --user is-active "$UNIT" 2>/dev/null)" in
+      active) return 0 ;;
+      activating | deactivating | reloading) gone=0 ;;
+      *) gone=$((gone + 1)) ;;
+    esac
+    sleep 1
+  done
+  if hosts_voices && own_keys; then systemctl --user stop "$KEYS" || true; fi
+  voices_stop
 }
 
 # ---- commands -------------------------------------------------------------------------------------
@@ -315,7 +337,7 @@ cmd_start() {
       # One that fails five times in two minutes (its port taken, a broken build) stays down instead of looping hot.
       systemd-run --user --quiet --collect --unit="$UNIT" --description="Agent Office on $MACHINE" \
         -p Restart=on-failure -p RestartSec=5 -p TimeoutStopSec=40 \
-        -p StartLimitIntervalSec=120 -p StartLimitBurst=5 \
+        -p StartLimitIntervalSec=120 -p StartLimitBurst=5 -p ExecStopPost="-$SELF ended" \
         -p StandardOutput="append:$LOG" -p StandardError="append:$LOG" \
         -E PATH="$HOME/.local/bin:$HOME/.opencode/bin:/home/linuxbrew/.linuxbrew/bin:$HOME/.bun/bin:/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin" \
         -E AGENT_OFFICE_MACHINE="$MACHINE" -E AGENT_OFFICE_INSTALL_DIR="$INSTALL" "$SELF" serve 9>&-
@@ -418,6 +440,7 @@ case "${1:-}" in
   password) cmd_password ;;
   machine) if [[ -n "${PORT:-}" ]]; then say "$MACHINE"; fi ;;
   serve) cmd_serve ;;
+  ended) office_ended "${2:-}" ;;
   voice) shift; cmd_voice "$@" ;;
   logs) shift; cmd_logs "${1:-}" ;;
   "" | help | -h | --help) usage ;;
