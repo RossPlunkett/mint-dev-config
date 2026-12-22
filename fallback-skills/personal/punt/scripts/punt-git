@@ -1,0 +1,401 @@
+#!/usr/bin/env bash
+# The git half of the punt and pick-up skills.
+#
+#   punt-git save [--remote NAME] TOPIC FILE   commit FILE as a new punt, alone, and push it
+#   punt-git take [--remote NAME] [WORDS]      take the newest waiting punt (whose name has WORDS)
+#
+# Commits are built with plumbing and an index of their own, so the checkout,
+# index, stash and current branch stay exactly as they are. Nothing is ever
+# force-pushed. The repository's pre-push hook runs as always and may refuse.
+set -euo pipefail
+
+DIR=temporary-handoffs
+ATTEMPTS=6
+export GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0
+
+say() { printf '%s\n' "$*"; }
+die() { printf 'punt-git: %s\n' "$*" >&2; exit 2; }
+
+remote='' default='' problem=''
+declare -A heads=()
+
+# --- the remote ---------------------------------------------------------------
+
+# The remote git itself would push this branch to; empty when there is none, or
+# when several exist and nothing says which.
+choose_remote() {
+    local wanted="$1" branch name names
+    names="$(git remote)"
+    is_remote() { [[ -n "$1" ]] && grep -Fxq -- "$1" <<<"$names"; }
+    if [[ -n "$wanted" ]]; then
+        is_remote "$wanted" || die "no remote is named $wanted"
+        remote="$wanted"
+        return
+    fi
+    branch="$(git symbolic-ref -q --short HEAD || true)"
+    for name in "$(git config "branch.$branch.pushRemote" || true)" \
+        "$(git config remote.pushDefault || true)" \
+        "$(git config "branch.$branch.remote" || true)" origin; do
+        if is_remote "$name"; then
+            remote="$name"
+            return
+        fi
+    done
+    if [[ -z "$names" ]]; then
+        problem='this repository has no remote'
+    elif [[ "$names" != *$'\n'* ]]; then
+        remote="$names"
+    else
+        problem="several remotes (${names//$'\n'/, }) and none is the usual one; choose with --remote"
+    fi
+}
+
+# Read the remote's branches as they are now, without touching remote-tracking refs.
+read_remote() {
+    local listing left right
+    [[ -n "$remote" ]] || return 1
+    if ! listing="$(timeout 60 git ls-remote --symref "$remote" HEAD 'refs/heads/*' 2>"$work/err" </dev/null)"; then
+        problem="remote $remote could not be read: $(last_error)"
+        return 1
+    fi
+    heads=() default=''
+    while IFS=$'\t' read -r left right; do
+        if [[ "$left" == 'ref: refs/heads/'* && "$right" == HEAD ]]; then
+            default="${left#ref: refs/heads/}"
+        elif [[ "$right" == refs/heads/* && "$left" != ref:* ]]; then
+            heads["${right#refs/heads/}"]="$left"
+        fi
+    done <<<"$listing"
+}
+
+# The last line git gave, without any sign-in that is part of an address.
+last_error() { { grep -v '^[[:space:]]*$' "$work/err" || true; } | tail -n 1 | sed -E 's#//[^/@ ]*@#//#g'; }
+
+have() { git cat-file -e "$1^{commit}" 2>/dev/null; }
+
+# Get the objects of the named remote branches that are missing here. No ref,
+# tag, FETCH_HEAD or shallow boundary changes.
+fetch_heads() {
+    local name missing=()
+    for name in "$@"; do
+        have "${heads[$name]}" || missing+=("refs/heads/$name")
+    done
+    ((${#missing[@]})) || return 0
+    printf '%s\n' "${missing[@]}" | timeout 300 git fetch --quiet --refmap= --no-tags --no-prune \
+        --no-write-fetch-head --no-auto-maintenance --no-recurse-submodules --stdin "$remote" 2>"$work/err"
+}
+
+is_shared() {
+    case "$1" in main | master | dev) return 0 ;; esac
+    [[ -n "$default" && "$1" == "$default" ]]
+}
+
+# Push commit $1 to branch $2 as a plain fast-forward.
+# 0: it is there. 1: refused. 2: the branch moved meanwhile; look again.
+push_commit() {
+    local before="${heads[$2]:-}"
+    if git push --quiet --no-follow-tags --recurse-submodules=no "$remote" "$1:refs/heads/$2" \
+        >/dev/null 2>"$work/err" </dev/null; then
+        heads[$2]="$1"
+        return 0
+    fi
+    if grep -Eq 'cannot lock ref|Unable to create .*\.lock' "$work/err"; then
+        problem="$(last_error)"
+        sleep 1
+        read_remote || return 1
+        [[ "${heads[$2]:-}" == "$1" ]] || return 2
+        return 0
+    fi
+    # The reason worth telling is the remote's own, not git's closing line.
+    problem="$({ grep -E '^ ! |^remote: ' "$work/err" || true; } | tail -n 1 | sed -E 's#//[^/@ ]*@#//#g')"
+    [[ -n "$problem" ]] || problem="$(last_error)"
+    local refused="$problem"
+    read_remote || return 1
+    problem="$refused"
+    [[ "${heads[$2]:-}" == "$1" ]] && return 0
+    [[ "${heads[$2]:-}" == "$before" ]] || return 2
+    return 1
+}
+
+# --- commits ------------------------------------------------------------------
+
+private_index() { GIT_INDEX_FILE="$work/index" git -c core.splitIndex=false -c core.fsmonitor=false "$@"; }
+
+start_tree() { # from commit $1, or empty
+    rm -f "$work/index"
+    if [[ -n "$1" ]]; then private_index read-tree "$1"; else private_index read-tree --empty; fi
+}
+
+# Commit the private index on top of $1 (or as a first commit) with message $2.
+commit_tree() {
+    local tree
+    tree="$(private_index write-tree --missing-ok)"
+    if ! git config user.email >/dev/null && [[ -z "${GIT_COMMITTER_EMAIL:-}${EMAIL:-}" ]]; then
+        export GIT_AUTHOR_NAME=punt GIT_AUTHOR_EMAIL=punt@localhost
+        export GIT_COMMITTER_NAME=punt GIT_COMMITTER_EMAIL=punt@localhost
+    fi
+    git commit-tree "$tree" ${1:+-p "$1"} -m "$2"
+}
+
+# A note alone on a shared branch must not set off a build or a deployment. On a
+# work branch the checks run, since a pull request may wait for them.
+quiet_builds() { if is_shared "$1"; then printf '\n\n[skip ci]'; fi; }
+
+# --- save ---------------------------------------------------------------------
+
+unfinished() {
+    local pair
+    for pair in rebase-merge:rebase rebase-apply:rebase MERGE_HEAD:merge CHERRY_PICK_HEAD:cherry-pick \
+        REVERT_HEAD:revert BISECT_LOG:bisect; do
+        if [[ -e "$(git rev-parse --git-path "${pair%%:*}")" ]]; then
+            say "${pair#*:}"
+            return
+        fi
+    done
+}
+
+# Commit the punt on top of $1, for branch $2. $3 says where the work can be had.
+build_punt() {
+    local base="$1" target="$2" source="$3" blob changed operation
+    {
+        cat "$work/text"
+        printf '\n\n## Git, as the punt script found it\n\n'
+        if [[ -z "$head" ]]; then
+            say "- The work: branch \`$branch\`, with no commit yet."
+        else
+            say "- The work: ${branch:+branch \`$branch\`, }commit \`$head\`."
+            [[ -n "$branch" ]] || say '- No branch was checked out.'
+            say "- $source"
+        fi
+        operation="$(unfinished)"
+        [[ -z "$operation" ]] || say "- A $operation was in progress. It exists only in the checkout this was written in."
+        changed="$({ git status --porcelain 2>/dev/null || true; } | wc -l)"
+        ((changed == 0)) || say "- Uncommitted paths: $changed. They exist only in the checkout this was written in; another machine doesn't have them."
+    } >"$work/punt.md"
+    blob="$(git hash-object -w --stdin <"$work/punt.md")"
+    start_tree "$base"
+    private_index update-index --add --cacheinfo "100644,$blob,$DIR/$stem.md" ||
+        die "$DIR/$stem.md cannot be added on top of $base; nothing was committed"
+    commit="$(commit_tree "$base" "punt: $title$(quiet_builds "$target")"$'\n\n'"Session: $session")"
+}
+
+keep_here() {
+    local source='Its commits may exist only on the machine this was written on.'
+    [[ -z "$rescued" ]] || source="Its commits are on the remote, branch \`$stem\`."
+    build_punt "$head" "$stem" "$source"
+    git update-ref -m punt "refs/heads/$stem" "$commit" ''
+    say "Kept: $DIR/$stem.md"
+    say "Where: only on this machine, on local branch $stem. It is NOT pushed."
+    say "Why: $problem"
+}
+
+saved() {
+    say "Punted: $DIR/$stem.md"
+    say "Where: remote $remote, branch $1"
+    [[ -z "$2" ]] || say "Work: $2"
+    if [[ "$1" == "$branch" ]]; then
+        say "Local branch $branch was left where it is, so it doesn't have this commit yet."
+    elif [[ -n "$branch" && -n "$problem" ]]; then
+        say "Not on $branch: $problem"
+    fi
+}
+
+save() {
+    local topic="$1" file="$2" now base target source tip status attempt
+    [[ -s "$file" ]] || die "no text in $file"
+    title="$(head -n 1 "$file")"
+    [[ "$title" == '# '?* ]] || die "the first line of $file must be a title: # What the task is"
+    title="${title#\# }"
+    if grep -nE 'BEGIN [A-Z ]*PRIVATE KEY|(^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}|gh[opsur]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|://[^/@[:space:]]+:[^/@[:space:]]+@' "$file" |
+        cut -d: -f1 >"$work/secrets" && [[ -s "$work/secrets" ]]; then
+        die "$file seems to hold a password, key or token on line $(paste -sd, "$work/secrets"); take it out. Nothing was committed"
+    fi
+    local text
+    text="$(cat "$file")"
+    [[ -z "${HOME:-}" || "$HOME" == / ]] || text="${text//"$HOME/"/'~/'}"
+    printf '%s' "$text" >"$work/text"
+
+    topic="$(printf '%s' "$topic" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | cut -c1-40)"
+    topic="${topic#-}" topic="${topic%-}" topic="${topic:-work}"
+    now="$(date +%s)"
+    stem='' rescued='' commit=''
+    name_it() { stem="punt-$(date -u -d "@$now" +%Y-%m-%d-%H%M%S)-$topic"; now=$((now + 1)); rescued=''; }
+    name_it
+    while git show-ref --verify --quiet "refs/heads/$stem"; do name_it; done
+
+    head="$(git rev-parse -q --verify 'HEAD^{commit}' || true)"
+    branch="$(git symbolic-ref -q --short HEAD || true)"
+
+    for ((attempt = 1; attempt <= ATTEMPTS; attempt++)); do
+        read_remote || { keep_here; return; }
+        if [[ -n "${heads[$stem]:-}" && -z "$rescued" ]]; then name_it; continue; fi
+        tip='' target="$stem" base="$head" source="Its commits are on the remote, branch \`$stem\`."
+        if [[ -n "$branch" && -n "${heads[$branch]:-}" ]]; then
+            tip="${heads[$branch]}"
+            if ! fetch_heads "$branch" || ! have "$tip"; then
+                problem="branch $branch could not be fetched: $(last_error)"
+                continue
+            fi
+        fi
+        if [[ -n "$branch" && -n "$head" ]] && ! is_shared "$branch" &&
+            { [[ -z "$tip" ]] || git merge-base --is-ancestor "$tip" "$head"; }; then
+            # A work branch: the waiting commits go along.
+            target="$branch"
+            source="Its commits are on the remote, branch \`$branch\`."
+        elif [[ -n "$tip" ]]; then
+            # A shared branch, or one somebody else pushed to: only the punt goes on
+            # top of theirs. Commits the remote lacks get a branch of their own.
+            target="$branch" base="$tip"
+            if [[ -n "$(git ls-tree "$tip" -- "$DIR/$stem.md")" ]]; then name_it; continue; fi
+            if [[ -z "$head" ]] || on_remote "$head"; then
+                source="Its commits are on the remote already."
+            elif [[ -n "$rescued" ]] || push_commit "$head" "$stem"; then
+                rescued=1
+                source="Commits that were never pushed to \`$branch\` are on the remote, branch \`$stem\`."
+            else
+                source='Commits that were never pushed exist only on the machine this was written on: the remote refused them.'
+            fi
+        fi
+        problem=''
+        build_punt "$base" "$target" "$source"
+        status=0; push_commit "$commit" "$target" || status=$?
+        ((status != 2)) || continue
+        if ((status == 1)) && [[ "$target" != "$stem" ]]; then
+            target="$stem" source="Its commits are on the remote, branch \`$stem\`."
+            build_punt "$head" "$target" "$source"
+            local refused="$problem"
+            status=0; push_commit "$commit" "$target" || status=$?
+            [[ $status != 0 ]] || problem="$refused"
+        fi
+        if ((status == 0)); then saved "$target" "$source"; else keep_here; fi
+        return
+    done
+    problem="${problem:-the remote kept changing}"
+    keep_here
+}
+
+# True when some branch of the remote, as far as it is known here, has commit $1.
+on_remote() {
+    local sha known=()
+    for sha in "${heads[@]}"; do have "$sha" && known+=("^$sha"); done
+    [[ -z "$(printf '%s\n' "$1" "${known[@]}" | git rev-list -n 1 --stdin)" ]]
+}
+
+# --- take ---------------------------------------------------------------------
+
+names_in() { git ls-tree --name-only -z "$1" -- "$2/" | tr '\0' '\n' | sed 's#.*/##' | grep -E '^punt-.+\.md$' || true; }
+
+# Fill $work/waiting with "name<TAB>where<TAB>branch<TAB>commit", the best place first.
+find_waiting() {
+    local name sha ref order=()
+    : >"$work/places"
+    if read_remote; then
+        online=1
+        fetch_heads "${!heads[@]}" || say "Note: some branches could not be fetched: $(last_error)"
+        # One order everywhere, so that two sessions reach for the same copy.
+        mapfile -t order < <(printf '%s\n' "$default" main master dev; printf '%s\n' "${!heads[@]}" | LC_ALL=C sort)
+        for name in "${order[@]}"; do
+            [[ -n "$name" && -n "${heads[$name]:-}" ]] || continue
+            have "${heads[$name]}" && printf 'remote\t%s\t%s\n' "$name" "${heads[$name]}" >>"$work/places"
+        done
+    else
+        online=''
+        [[ -z "$remote" ]] || git for-each-ref --format="old%09%(refname:lstrip=3)%09%(objectname)" "refs/remotes/$remote" >>"$work/places"
+    fi
+    git for-each-ref --format='local%09%(refname:lstrip=2)%09%(objectname)' refs/heads >>"$work/places"
+
+    # Done on any branch is done: other branches may still carry the waiting copy.
+    {
+        cut -f3 "$work/places"
+        git for-each-ref --format='%(objectname)' refs/remotes
+    } | sort -u | while read -r sha; do names_in "$sha" "$DIR/done"; done | sort -u >"$work/done"
+
+    : >"$work/waiting"
+    while IFS=$'\t' read -r ref name sha; do
+        names_in "$sha" "$DIR" | { grep -Fvx -f "$work/done" || true; } | while read -r file; do
+            printf '%s\t%s\t%s\t%s\n' "$file" "$ref" "$name" "$sha"
+        done
+    done <"$work/places" | LC_ALL=C sort -s -t $'\t' -k1,1r | awk -F '\t' '!seen[$1]++' >"$work/waiting"
+}
+
+take() {
+    local words="$1" file where from sha entry marker marked status attempt others
+    for ((attempt = 1; attempt <= ATTEMPTS; attempt++)); do
+        find_waiting
+        IFS=$'\t' read -r file where from sha < <(grep -iF -- "${words// /-}" "$work/waiting" || true) || true
+        if [[ -z "${file:-}" ]]; then
+            if [[ -n "$words" && -s "$work/waiting" ]]; then
+                say "No waiting punt is named like \"$words\". Waiting:"
+                cut -f1 "$work/waiting"
+            else
+                say 'Nothing is waiting.'
+            fi
+            [[ -n "$online" ]] || say "Only this machine was searched: $problem"
+            others="$(git remote | { grep -Fxv -- "$remote" || true; } | paste -sd, -)"
+            [[ -z "$others" || -z "$remote" ]] || say "Searched remote $remote, not: $others"
+            return
+        fi
+
+        entry="$(git ls-tree "$sha" -- "$DIR/$file" | cut -f1)"
+        marker="${file%.md}-done"
+        start_tree "$sha"
+        private_index update-index --force-remove -- "$DIR/$file"
+        private_index update-index --add --cacheinfo "${entry%% *},${entry##* },$DIR/done/$file"
+        done_commit() { commit_tree "$sha" "punt picked up: ${file%.md}$(quiet_builds "$1")"$'\n\n'"Session: $session"; }
+        marked=''
+        if [[ "$where" == remote ]]; then
+            for target in "$from" "$marker"; do
+                status=0; push_commit "$(done_commit "$target")" "$target" || status=$?
+                ((status != 2)) || continue 2
+                if ((status == 0)); then marked="remote $remote, branch $target"; break; fi
+            done
+        elif [[ "$where" == local && "$from" == "${file%.md}" &&
+            -z "$(git for-each-ref --format='%(worktreepath)' "refs/heads/$from")" ]]; then
+            git update-ref -m 'punt picked up' "refs/heads/$from" "$(done_commit "$from")" "$sha" 2>/dev/null || continue
+            marked="local branch $from, as the punt itself is only on this machine"
+        fi
+        if [[ -z "$marked" ]]; then
+            git update-ref -m 'punt picked up' "refs/heads/$marker" "$(done_commit "$marker")" '' 2>/dev/null || continue
+            marked="local branch $marker only${problem:+ ($problem)}"
+            [[ "$where" == local ]] || marked+='; other machines still see it waiting'
+        fi
+
+        say "Picked up: $file"
+        if [[ "$where" == local ]]; then say "Found on: local branch $from"; else say "Found on: remote $remote, branch $from"; fi
+        say "Marked done on: $marked"
+        [[ -n "$online" || -z "$remote" ]] || say "Newer punts may exist: $problem"
+        others="$(cut -f1 "$work/waiting" | { grep -Fxv -- "$file" || true; })"
+        if [[ -n "$others" ]]; then
+            say "Still waiting: $(wc -l <<<"$others")"
+            sed 's/^/  /' <<<"$others"
+        fi
+        say '--- the punt ---'
+        git cat-file blob "${entry##* }"
+        return
+    done
+    die 'the remote kept changing; try again'
+}
+
+# --- main ---------------------------------------------------------------------
+
+usage() { sed -n '2,5s/^# \{0,1\}//p' "${BASH_SOURCE[0]}" >&2; exit 2; }
+
+command="${1:-}"
+[[ "$command" == save || "$command" == take ]] || usage
+shift
+wanted=''
+if [[ "${1:-}" == --remote ]]; then wanted="${2:-}"; [[ -n "$wanted" ]] || usage; shift 2; fi
+git rev-parse --git-dir >/dev/null 2>&1 || die 'this folder is not in a git repository'
+if [[ -z "${GIT_SSH_COMMAND:-}${GIT_SSH:-}" ]] && ! git config core.sshCommand >/dev/null; then
+    export GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=20'
+fi
+# In every commit message, so that two sessions never make the very same commit
+# and both believe that theirs arrived.
+session="$$-$RANDOM$RANDOM"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+choose_remote "$wanted"
+case "$command" in
+    save) (($# == 2)) || usage; save "$1" "$2" ;;
+    take) take "$*" ;;
+esac

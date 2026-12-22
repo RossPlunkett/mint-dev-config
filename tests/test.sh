@@ -169,4 +169,5 @@ if command -v i3 >/dev/null 2>&1; then
 fi
 python3 "$ROOT/tests/test-browser-launcher.py"
 bash "$ROOT/tests/test-skills.sh"
+bash "$ROOT/tests/test-punt.sh"
 printf 'All workstation behavior checks passed.\n'
