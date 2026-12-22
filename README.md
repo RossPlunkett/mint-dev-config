@@ -139,6 +139,11 @@ The host itself, `npm run native-audio:host` in csoundfreak, runs under `pw-jack
 
 Bootstrap runs `scripts/install-earlyoom.sh`, which installs `earlyoom`, writes `dotfiles/earlyoom/earlyoom` to `/etc/default/earlyoom` (backing up the package's file once) and restarts the service. It sends SIGTERM to the biggest process when available RAM is at or below 8% and free swap at or below 10% (SIGKILL at half that), preferring Chrome and avoiding Pi, Claude, the office's terminals, the desktop, sshd and the container and network daemons (see the file's comments). `node` is in neither list because the office server is also named `node`. On the 8 GB X230 the kernel's own OOM killer only fired after the desktop had frozen, during browser benchmarks and agent runs. The regexes stay unquoted because systemd passes quote characters through literally. `./doctor.sh` checks it; `./scripts/install-earlyoom.sh --disable` stops it and restores the backup.
 
+## Network: cable, Wi-Fi and the tailnet
+
+- **Cable and Wi-Fi at once.** `scripts/install-network.sh` (bootstrap runs it) lets each side answer only for its own address. Without it Linux lets the Wi-Fi answer for the cable's address, NetworkManager reports a conflict, and the cable carries nothing. It takes effect the next time the cable is plugged in.
+- **`ssh <machine>`** goes over Tailscale when that machine answers there, whatever network either is on (`dotfiles/ssh/tailnet.conf`, copied by `install-config.sh` and included last in `~/.ssh/config`). Otherwise the router's own name for a machine wins and leads to its ordinary SSH. Machines not on the tailnet are reached as before.
+
 ## Per-machine Blender graphics
 
 Blender 5.2 requires newer graphics than Intel HD Graphics 4000 provides: that GPU reports OpenGL 4.2, below the [current Blender requirements](https://www.blender.org/download/requirements/). On felixpad, the default render crashed; Mesa software OpenGL successfully rendered the same scene. Software graphics retain Blender 5.2 compatibility but use CPU resources and can be substantially slower.

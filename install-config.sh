@@ -84,6 +84,14 @@ if [[ ! -e "$HOME/.omp/agent/config.yml" ]]; then
     printf 'copied  %s\n' "$HOME/.omp/agent/config.yml"
 fi
 
+# A copy, not a link: ssh refuses a file its group may write. The person's own ~/.ssh/config stays and goes first.
+install -d -m 0700 "$HOME/.ssh"
+install -m 0600 "$ROOT/dotfiles/ssh/tailnet.conf" "$HOME/.ssh/mint-dev-config.conf"
+if ! grep -qs '^Include mint-dev-config\.conf$' "$HOME/.ssh/config"; then
+    (umask 077; printf '\nMatch all\nInclude mint-dev-config.conf\n' >>"$HOME/.ssh/config")
+    printf 'set     ssh reaches tailnet machines by their short names\n'
+fi
+
 # Links open through chrome-clean-link. The launcher needs an absolute path.
 mkdir -p "$HOME/.local/share/applications"
 sed "s|@HOME@|$HOME|g" "$ROOT/dotfiles/applications/chrome-clean-link.desktop" \

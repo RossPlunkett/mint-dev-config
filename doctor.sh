@@ -66,6 +66,13 @@ else
 fi
 check_command pw-jack
 
+# Cable and Wi-Fi at once (scripts/install-network.sh).
+if cmp -s "$ROOT/dotfiles/network/90-wired-and-wifi.conf" /etc/sysctl.d/90-wired-and-wifi.conf; then
+    printf 'ok   cable and Wi-Fi work side by side\n'
+else
+    printf 'MISS cable and Wi-Fi side by side (scripts/install-network.sh)\n'
+fi
+
 # Early OOM killer (scripts/install-earlyoom.sh).
 if systemctl is-active --quiet earlyoom.service && cmp -s "$ROOT/dotfiles/earlyoom/earlyoom" /etc/default/earlyoom; then
     printf 'ok   earlyoom running with the recorded settings\n'
