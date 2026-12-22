@@ -2,36 +2,51 @@
 # battery-warn: one check of the laptop battery, run every minute by battery-warn.timer.
 # While discharging it raises a critical (sticky) notification once at 15 %, 10 % and 5 %,
 # and every run (about once a minute) at or below 5 %, so the machine never powers off silently.
-# BATTERY_DIR and BATTERY_STATE override the sysfs folder and state file (tests).
+# Several batteries (X230 slice) count as one charge: they drain one after the other.
+# BATTERY_SYSFS and BATTERY_STATE override /sys/class/power_supply and the state file (tests).
 set -u
-bat_dir=${BATTERY_DIR:-}
-if [[ -z $bat_dir ]]; then
-    for d in /sys/class/power_supply/BAT*; do [[ -r $d/capacity ]] && { bat_dir=$d; break; }; done
-fi
-[[ -n $bat_dir && -r $bat_dir/capacity ]] || exit 0
-level=$(<"$bat_dir/capacity")
-status=$(<"$bat_dir/status")
+count=0 sum=0 with_energy=0 now=0 full=0 charging=0 discharging=0 unknown=0
+for d in "${BATTERY_SYSFS:-/sys/class/power_supply}"/BAT*; do
+    [[ -r $d/capacity ]] || continue
+    count=$((count + 1)) sum=$((sum + $(<"$d/capacity")))
+    case $(<"$d/status") in
+        Charging) charging=1 ;;
+        Discharging) discharging=1 ;;
+        Unknown) unknown=1 ;;
+    esac
+    if [[ -r $d/energy_now && -r $d/energy_full ]]; then
+        with_energy=$((with_energy + 1)) now=$((now + $(<"$d/energy_now"))) full=$((full + $(<"$d/energy_full")))
+    fi
+done
+((count)) || exit 0
+level=$((sum / count))
+# Weigh by size when there are several and all report energy.
+((count > 1 && with_energy == count && full > 0)) && level=$((100 * now / full))
 state=${BATTERY_STATE:-${XDG_RUNTIME_DIR:-/tmp}/battery-warn.last}
 last=$(cat "$state" 2>/dev/null || echo 100)
 
-if [[ $status != Discharging ]]; then
-    echo 100 >"$state"   # charging or full: re-arm every threshold
+if ((charging || !discharging)); then
+    # Charging, full or idle on AC: re-arm every threshold. A passing "Unknown" changes nothing.
+    ((!charging && unknown)) || echo 100 >"$state"
     exit 0
 fi
+# Charged since the last warning without a check seeing it (suspended meanwhile): re-arm.
+((level > last + 2)) && last=100 && echo 100 >"$state"
 
+# Fails when the notification couldn't be shown, so the threshold stays armed for the next run.
 warn() {
-    notify-send -u critical -a battery -i battery-caution "$1" "$2" || true
-    command -v paplay >/dev/null && paplay /usr/share/sounds/freedesktop/stereo/dialog-warning.oga 2>/dev/null &
+    local sent=0
+    notify-send -u critical -a battery -i battery-caution "$1" "$2" || sent=1
+    # In the foreground: systemd kills what a oneshot service leaves behind.
+    command -v paplay >/dev/null && timeout 5 paplay /usr/share/sounds/freedesktop/stereo/dialog-warning.oga 2>/dev/null
+    return "$sent"
 }
 
 if (( level <= 5 )); then
-    warn "Battery ${level}% — plug in NOW" "The laptop will power off without further warning."
-    echo "$level" >"$state"
+    warn "Battery ${level}% — plug in NOW" "The laptop will power off without further warning." && echo "$level" >"$state"
 elif (( level <= 10 && last > 10 )); then
-    warn "Battery ${level}%" "Plug in soon: about 10% left."
-    echo "$level" >"$state"
+    warn "Battery ${level}%" "Plug in soon: about 10% left." && echo "$level" >"$state"
 elif (( level <= 15 && last > 15 )); then
-    warn "Battery ${level}%" "Battery is low. Plug in the charger."
-    echo "$level" >"$state"
+    warn "Battery ${level}%" "Battery is low. Plug in the charger." && echo "$level" >"$state"
 fi
 exit 0
