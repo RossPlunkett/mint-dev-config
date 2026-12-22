@@ -19,6 +19,7 @@ printf 'independently managed karaoke launcher\n' >"$home/.local/bin/karaoke-wor
 ln -s "$ROOT/dotfiles/i3/ROFWorkflow.sh" "$home/.config/i3/ROFWorkflow.sh"
 ln -s "$ROOT/dotfiles/t3/keybindings.json" "$home/.t3/userdata/keybindings.json"
 ln -s "$ROOT/dotfiles/i3/monitor-layout.sh" "$home/.config/i3/monitor-layout.sh"
+mkdir -p "$home/.ssh" && printf 'Host mine\n    User me\n' >"$home/.ssh/config"
 HOME="$home" "$ROOT/install-config.sh" --no-dconf >/dev/null
 backup="$(find "$home/.config-backups" -name .bashrc -print -quit)"
 [[ -n "$backup" ]] && [[ "$(cat "$backup")" == 'original shell configuration' ]] || fail 'original shell configuration lost'
@@ -39,6 +40,8 @@ fi
 printf 'my omp settings\n' >"$home/.omp/agent/config.yml"
 HOME="$home" "$ROOT/install-config.sh" --no-dconf >/dev/null
 [[ "$(cat "$home/.omp/agent/config.yml")" == 'my omp settings' ]] || fail 'existing OMP config replaced'
+[[ "$(stat -c %a "$home/.ssh/mint-dev-config.conf")" == 600 && "$(grep -c '^Include mint-dev-config' "$home/.ssh/config")" == 1 ]] || fail 'ssh setting for tailnet machines missing, repeated or open to others'
+head -1 "$home/.ssh/config" | grep -qx 'Host mine' || fail 'own ssh config not kept first'
 pass 'new links, link handler and OMP config apply without replacing OMP settings'
 
 # The bspwm rice links its tracked files, and every rice renders and names a recorded wallpaper.
@@ -99,6 +102,13 @@ grep -q 'sudo gpasswd -d' "$calls" && grep -q 'disable --now cpu-performance.ser
 cmdline="$(GRUB_CMDLINE_LINUX_DEFAULT='quiet splash threadirqs' sh -c '. "$1"; printf %s "$GRUB_CMDLINE_LINUX_DEFAULT"' _ "$ROOT/dotfiles/audio/60-low-latency-audio.cfg")"
 [[ "$cmdline" == 'quiet splash threadirqs preempt=full' ]] || fail "GRUB drop-in produced: $cmdline"
 pass 'audio script applies and undoes the low-latency layers'
+
+# ssh takes Tailscale for a machine that answers there, and leaves every other host alone.
+tail_stub="$work/tail-stub"; mkdir -p "$tail_stub"
+printf '#!/bin/sh\n[ "$1" = ip ] && [ "$3" = laptop ] || [ "$1" = ping ]\n' >"$tail_stub/tailscale"; chmod +x "$tail_stub/tailscale"
+through() { PATH="$tail_stub:$PATH" ssh -F "$ROOT/dotfiles/ssh/tailnet.conf" -G "$1" 2>/dev/null | grep -c '^proxycommand tailscale nc ' || true; }
+[[ "$(through laptop)$(through github.com)" == 10 ]] || fail 'ssh by short name does not follow the tailnet'
+pass 'ssh reaches a tailnet machine over Tailscale and other hosts as before'
 
 # The earlyoom script must install the recorded settings, restart the service, and undo it.
 calls="$work/earlyoom-calls"
