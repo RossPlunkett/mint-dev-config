@@ -6,7 +6,7 @@ The bootstrap records software and portable preferences, not application login s
 
 ## Remote access prerequisite
 
-- [ ] Install Linux Mint 22.3 x86-64 normally; leave Cinnamon installed.
+- [ ] Install Linux Mint 22.3 or 27, x86-64, normally; leave Cinnamon installed.
 - [ ] Install Tailscale on the fresh machine and join the Tailnet with `sudo tailscale up`. Once this repository is there, `./scripts/install-tailscale.sh` (`agent-office tailscale` on a machine with an office) makes it last: start at boot, the machine's name, SSH, no sudo.
 - [ ] Switch off the machine's key expiry at https://login.tailscale.com/admin/machines (its menu, **Disable key expiry**). An expired key cuts it off after some months.
 - [ ] Establish SSH access: either install/enable OpenSSH server and authorize the approved public key, or enable Tailscale SSH with `sudo tailscale set --ssh` and configure the Tailnet SSH access policy. Do not copy private keys.
@@ -27,7 +27,7 @@ The bootstrap records software and portable preferences, not application login s
 ## Desktop and runtime acceptance
 
 - [ ] Log out or reboot after Docker group changes; verify `docker run --rm hello-world`.
-- [ ] Select **i3** at login; leave Cinnamon available as a fallback.
+- [ ] Select **i3** at login; leave Cinnamon available as a fallback. On Mint 27 don't choose **Cinnamon (Wayland)**: the number pad and dictation need X11.
 - [ ] Confirm GNOME Terminal's black background, blue text, Ubuntu Mono 12, 7% transparency, hidden scrollbar/bell, and hidden menubar.
 - [ ] Test workspace, audio, screenshot behavior, and that the screen stays lit and unlocked when idle. **Super+Shift+X force-kills applications.** Super+Q and the karaoke launcher are intentionally absent.
 - [ ] Check CopyQ pin/tag commands; do not restore old clipboard history.

@@ -43,6 +43,7 @@ pass 'new links, link handler and OMP config apply without replacing OMP setting
 
 # The bspwm rice links its tracked files, and every rice renders and names a recorded wallpaper.
 grep -qx 'xsetroot -cursor_name left_ptr' "$ROOT/dotfiles/bspwm/bspwmrc" || fail 'bspwm background cursor not initialized'
+grep -Fq '"$polkit" &' "$ROOT/dotfiles/bspwm/bspwmrc" && grep -qx policykit-1-gnome "$ROOT/manifests/apt.txt" || fail 'bspwm has no password window for programs that need root'
 [[ "$(readlink -f "$home/.config/bspwm/bspwmrc")" == "$ROOT/dotfiles/bspwm/bspwmrc" ]] || fail 'bspwmrc not linked'
 [[ "$(readlink -f "$home/.config/rice/bin")" == "$ROOT/dotfiles/rice/bin" ]] || fail 'rice scripts not linked'
 for env in "$ROOT"/dotfiles/rice/themes/*/theme.env; do
@@ -173,4 +174,5 @@ bash "$ROOT/tests/test-punt.sh"
 bash "$ROOT/tests/test-number-pad.sh"
 bash "$ROOT/tests/test-agent-office.sh"
 bash "$ROOT/tests/test-tailscale.sh"
+bash "$ROOT/tests/test-release.sh"
 printf 'All workstation behavior checks passed.\n'

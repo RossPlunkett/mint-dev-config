@@ -5,13 +5,14 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DRY_RUN=0
 WITH_PROJECTS=0
 SKIP_BUILD=0
+source "$ROOT/lib/release.sh"
 source "$ROOT/lib/install.sh"
 
 usage() {
     cat <<'EOF'
 Usage: ./bootstrap.sh [options]
 
-Configure a Linux Mint 22.3 + i3 development workstation.
+Configure a Linux Mint 22.3 or 27 + i3 development workstation.
 
 Options:
   --dry-run        Print intended actions without changing the machine
@@ -42,7 +43,7 @@ print_manifest() {
     manifest_items "$path" | sed 's/^/  - /'
 }
 
-printf 'Target: Linux Mint 22.3 with i3\n'
+printf 'Target: Linux Mint %s with i3\n' "$(supported_names)"
 printf 'Repository: %s\n' "$ROOT"
 print_manifest 'APT packages' "$ROOT/manifests/apt.txt"
 print_manifest 'Homebrew formulae' "$ROOT/manifests/brew.txt"
@@ -87,10 +88,7 @@ if ((DRY_RUN)); then
     exit 0
 fi
 
-if [[ ! -r /etc/linuxmint/info ]] || ! grep -q '^RELEASE=22\.3$' /etc/linuxmint/info; then
-    printf 'This bootstrap supports Linux Mint 22.3 only.\n' >&2
-    exit 1
-fi
+ubuntu_base >/dev/null || exit 1
 
 printf '\nBeginning workstation installation.\n'
 install_apt_packages
