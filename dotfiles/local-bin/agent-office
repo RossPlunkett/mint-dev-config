@@ -114,7 +114,8 @@ PY
 is_up() { curl -s -o /dev/null -m 2 "http://localhost:$PORT/"; }
 
 # Whether an office runs, or its unit is about to start it again.
-running() { [[ -n "$(office_pids)" ]] || { [[ -n "${UNIT:-}" ]] && systemctl --user is-active "$UNIT" 2>/dev/null | grep -Eq '^(active|activating)'; }; }
+# (is-active says activating with status 3, which pipefail would make a failure of any pipe it is in.)
+running() { [[ -n "$(office_pids)" ]] || { [[ -n "${UNIT:-}" && "$(systemctl --user is-active "$UNIT" 2>/dev/null)" =~ ^(active|activating)$ ]]; }; }
 
 # ---- the voices, where this office hosts them ------------------------------------------------------
 VOICES=(voice-speak.service voice-listen.service)

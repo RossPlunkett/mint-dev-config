@@ -11,15 +11,17 @@ mkdir -p "$work/bin" "$work/home"
 unset "${!AGENT_OFFICE_@}" DISPLAY XAUTHORITY XDG_CONFIG_HOME XDG_STATE_HOME
 export HOME="$work/home" PATH="$work/bin:$PATH" WORK="$work" AGENT_OFFICE_MACHINE=x230
 stub() { printf '#!/usr/bin/env bash\n%s\n' "$2" >"$work/bin/$1"; chmod +x "$work/bin/$1"; }
-# Every unit is a file in $work/on while it runs. The office's holds the process it is.
-mkdir "$work/on"
+# Every unit is a file in $work/on while it runs. The office's holds the process it is. One in $work/activating waits
+# to be started again after a crash.
+mkdir "$work/on" "$work/activating"
 stub systemctl 'echo "$*" >>"$WORK/calls"
 shift; [[ "$1" == -q ]] && shift; verb="$1"; shift
 for unit in "$@"; do
     case "$verb" in
         start | restart) touch "$WORK/on/$unit" ;;
-        stop) [[ ! -s "$WORK/on/$unit" ]] || kill -TERM "$(cat "$WORK/on/$unit")"; rm -f "$WORK/on/$unit" ;;
-        is-active) [[ -e "$WORK/on/$unit" ]] && echo active || { echo inactive; exit 3; } ;;
+        stop) [[ ! -s "$WORK/on/$unit" ]] || kill -TERM "$(cat "$WORK/on/$unit")"; rm -f "$WORK/on/$unit" "$WORK/activating/$unit" ;;
+        is-active) [[ ! -e "$WORK/activating/$unit" ]] || { echo activating; exit 3; }
+            [[ -e "$WORK/on/$unit" ]] && echo active || { echo inactive; exit 3; } ;;
     esac
 done'
 fail() { printf 'not ok - %s\n' "$1" >&2; exit 1; }
@@ -93,6 +95,11 @@ grep -q 'StartLimitBurst=' "$work/runs" || fail 'an office that keeps failing is
 [[ -z "$(on)" ]] || fail "after stop there run: $(on)"
 ! grep -q voice "$work/calls" || fail 'an office that hosts no voices touched them'
 pass 'the office runs under systemd as masterpad, with its password, never unlocked'
+
+# Between two crashes there is no office process, but systemd is about to start one again.
+touch "$work/activating/$unit"
+[[ "$("$prog" stop)" != 'not running' && ! -e "$work/activating/$unit" ]] || fail 'an office about to be started again was left to come back after stop'
+pass 'stop also stops an office that systemd is about to start again'
 
 printf '{\n  "mode": "host"\n}\n' >"$data/.agent-office/voice.json"
 "$prog" start >/dev/null
