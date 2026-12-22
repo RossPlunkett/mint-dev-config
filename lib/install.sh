@@ -3,7 +3,7 @@
 setup_apt_repositories() {
     local arch codename
     arch="$(dpkg --print-architecture)"
-    codename="$(. /etc/os-release; printf '%s' "${UBUNTU_CODENAME:-noble}")"
+    codename="$(ubuntu_base)"
 
     sudo install -m 0755 -d /etc/apt/keyrings
 
@@ -16,9 +16,9 @@ setup_apt_repositories() {
     printf 'deb [arch=%s signed-by=/etc/apt/keyrings/google-chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main\n' "$arch" |
         sudo tee /etc/apt/sources.list.d/google-chrome.list >/dev/null
 
-    curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg |
+    curl -fsSL "https://pkgs.tailscale.com/stable/ubuntu/$codename.noarmor.gpg" |
         sudo tee /usr/share/keyrings/tailscale-archive-keyring.gpg >/dev/null
-    curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.tailscale-keyring.list |
+    curl -fsSL "https://pkgs.tailscale.com/stable/ubuntu/$codename.tailscale-keyring.list" |
         sudo tee /etc/apt/sources.list.d/tailscale.list >/dev/null
 }
 
