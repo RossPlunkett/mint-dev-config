@@ -47,5 +47,21 @@ for release in '22.3 noble resolute' '27 resolute noble'; do
     grep -Eq '^deb .*dl\.google\.com/linux/chrome/deb/ stable main$' "$work/written" || fail "Chrome repository missing on Mint $mint"
     ! grep -hq "$other" "$work/written" "$work/fetched" || fail "Mint $mint gets a $other repository"
     [[ "$(sed -n 's/^sudo DEBIAN_FRONTEND=noninteractive apt-get install -y //p' "$work/calls" | tr ' ' '\n')" == "$(manifest_items "$ROOT/manifests/apt.txt")" ]] || fail "package list differs from the manifest on Mint $mint"
+    ! grep -qx 'sudo apt-get install -y curl' "$work/calls" || fail "curl installed again on Mint $mint, which has it"
 done
 pass 'each release gets its own repositories, and the whole package list'
+
+# A fresh Mint 27 has no curl (22.3's desktop brings it): the APT phase installs it before it fetches the first key.
+mkdir "$work/bare"
+for tool in bash dpkg sed awk cut paste cat tee tr cp; do ln -s "$(command -v "$tool")" "$work/bare/$tool"; done
+printf '#!/usr/bin/env bash\nprintf "sudo %%s\\n" "$*" >>"%s/calls"\n[[ "$*" != "apt-get install -y curl" ]] || cp "%s/bin/curl" "%s/bare/curl"\n[[ "$1" != tee ]] || cat >>"%s/written"\n[[ "$1" != gpg ]] || cat >/dev/null\n' "$work" "$work" "$work" "$work" >"$work/bare/sudo"
+chmod +x "$work/bare/sudo"
+printf 'RELEASE=27\n' >"$MINT_INFO"
+rm -f "$work/calls" "$work/written" "$work/fetched"
+# Its own bash, since `set -e` does not apply inside a command followed by ||.
+USER=tester PATH="$work/bare" ROOT="$ROOT" bash -euo pipefail -c "$(declare -f manifest_items)"'
+    . "$ROOT/lib/release.sh"; . "$ROOT/lib/install.sh"; install_apt_packages' >/dev/null 2>&1 || fail 'APT phase fails on a Mint 27 without curl'
+installed="$(grep -m1 -n -x 'sudo apt-get install -y curl' "$work/calls" | cut -d: -f1)"
+first_key="$(grep -m1 -n '^sudo tee ' "$work/calls" | cut -d: -f1)"
+[[ -n "$installed" && -n "$first_key" ]] && ((installed < first_key)) || fail 'curl not installed before the first key is fetched'
+pass 'a machine without curl gets it before the repositories are set up'

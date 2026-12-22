@@ -5,6 +5,12 @@ setup_apt_repositories() {
     arch="$(dpkg --print-architecture)"
     codename="$(ubuntu_base)"
 
+    # Mint 27 is installed without curl, which fetches the repository keys; 22.3's desktop brings it.
+    if ! command -v curl >/dev/null; then
+        sudo apt-get update
+        sudo apt-get install -y curl
+    fi
+
     sudo install -m 0755 -d /etc/apt/keyrings
 
     curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo tee /etc/apt/keyrings/docker.asc >/dev/null
