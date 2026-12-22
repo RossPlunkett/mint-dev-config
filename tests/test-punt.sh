@@ -156,6 +156,15 @@ only_punt "$remote" trunk
 ! git -C "$remote" cat-file -e trunk:local.txt 2>/dev/null || fail 'unpushed commit reached the default branch'
 pass 'the default branch counts as shared under any name'
 
+# A team's branch under another common name is shared too.
+setup develop
+git -C "$repo" switch -q -c develop; git -C "$repo" push -q origin develop
+commit "$repo" local.txt local
+save "$repo"
+only_punt "$remote" develop
+! git -C "$remote" cat-file -e develop:local.txt 2>/dev/null || fail 'unpushed commit reached develop'
+pass 'develop counts as shared'
+
 # Somebody pushed to the same work branch first.
 setup diverged
 git -C "$repo" switch -q -c topic

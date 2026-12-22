@@ -86,7 +86,9 @@ fetch_heads() {
 }
 
 is_shared() {
-    case "$1" in main | master | dev) return 0 ;; esac
+    case "$1" in
+        main | master | dev | develop | development | trunk | stable | staging | production | prod | release | release/* | releases/*) return 0 ;;
+    esac
     [[ -n "$default" && "$1" == "$default" ]]
 }
 
