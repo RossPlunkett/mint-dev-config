@@ -304,3 +304,11 @@ says 'line 3'; [[ "$output" != *p_aaaa* ]] || fail 'the token was repeated'
 ! output="$(cd "$work" && "$punt" take 2>&1)" || fail 'a folder outside git was accepted'
 says 'not in a git repository'
 pass 'a token in the text stops the punt'
+
+# The title goes into the commit message, and must not name the home folder either.
+setup title
+printf '# Tidy %s/notes\n\nText.\n' "$HOME" >"$work/titled.md"
+output="$(cd "$repo" && "$punt" save tidy "$work/titled.md" 2>&1)" || fail 'save failed'
+message="$(git -C "$remote" log -1 --format=%B main)"
+[[ "$message" == 'punt: Tidy ~/notes'* && "$message" != *"$work"* ]] || { output="$message"; fail 'home folder named in the commit message'; }
+pass 'the commit message writes the home folder as ~'

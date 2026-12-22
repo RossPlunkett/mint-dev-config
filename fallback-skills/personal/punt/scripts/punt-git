@@ -209,9 +209,7 @@ save() {
     [[ -s "$file" ]] || die "no text in $file"
     # The skill runs it again with --remote; a punt kept now would wait twice.
     [[ -n "$remote" || "$problem" != several* ]] || die "$problem. Nothing was committed"
-    title="$(head -n 1 "$file")"
-    [[ "$title" == '# '?* ]] || die "the first line of $file must be a title: # What the task is"
-    title="${title#\# }"
+    [[ "$(head -n 1 "$file")" == '# '?* ]] || die "the first line of $file must be a title: # What the task is"
     if grep -nE 'BEGIN [A-Z ]*PRIVATE KEY|(^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}|gh[opsur]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|://[^/@[:space:]]+:[^/@[:space:]]+@' "$file" |
         cut -d: -f1 >"$work/secrets" && [[ -s "$work/secrets" ]]; then
         die "$file seems to hold a password, key or token on line $(paste -sd, "$work/secrets"); take it out. Nothing was committed"
@@ -224,6 +222,8 @@ save() {
         while [[ "$text" =~ ^(.*)"$HOME"([^[:alnum:]_-].*)?$ ]]; do text="${BASH_REMATCH[1]}~${BASH_REMATCH[2]}"; done
     fi
     printf '%s' "$text" >"$work/text"
+    title="$(head -n 1 "$work/text")"
+    title="${title#\# }"
 
     topic="$(printf '%s' "$topic" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | cut -c1-40)"
     topic="${topic#-}" topic="${topic%-}" topic="${topic:-work}"
