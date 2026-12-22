@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What is wrong with Tailscale on this machine, in words, each with the one command that puts it right.
 
-  tailscale-check.py [--me OFFICE] [--port PORT] [--links | --here | --name | --page | --state | --expires | --others | --on OFFICE]
+  tailscale-check.py [--me OFFICE] [--port PORT] [--links | --here | --name | --called | --page | --state | --expires | --others | --on OFFICE]
 
 The Agent Offices link over Tailscale and nothing else, so this is what stands between them. The office says the same on
 its page while it runs (new-agent-office, src/server/link/tailscale-trouble.ts).
@@ -10,6 +10,7 @@ its page while it runs (new-agent-office, src/server/link/tailscale-trouble.ts).
   --links    only what keeps this office from the others, or one of the others from it
   --here     every trouble but an office that isn't on Tailscale at all: retired, or for its own machine to put right
   --name     the name this machine should have on Tailscale
+  --called   the name it has there now, or nothing
   --page     where this office is opened from another machine
   --state    tailscaled's own word: Running, Stopped, NeedsLogin..., or none
   --expires  nothing; exit 0 when this machine's sign-in runs out one day
@@ -48,7 +49,7 @@ def main():
     args.add_argument("--me")
     args.add_argument("--port", type=int)
     args.add_argument("--on")
-    for flag in ("links", "here", "name", "page", "state", "expires", "others"):
+    for flag in ("links", "here", "name", "called", "page", "state", "expires", "others"):
         args.add_argument(f"--{flag}", action="store_true")
     args = args.parse_args()
 
@@ -67,6 +68,8 @@ def main():
     name = host(mine) if mine else (first(me) if state == "Running" else "") or (args.me or socket.gethostname().split(".")[0]).lower()
     if args.name:
         return print(name)
+    if args.called:
+        return print(first(me) if state == "Running" else "")
     if args.state:
         return print(state or "none")
     if args.expires:
@@ -76,7 +79,8 @@ def main():
     there = {o["name"]: peers.get(ALIASES.get(host(o), host(o))) for o in others}
     if args.on:
         office = next((o for o in offices if o["name"] == args.on), None)
-        peer = (peers.get(ALIASES.get(host(office), host(office))) or {}) if office else {}
+        name = host(office) if office else args.on
+        peer = peers.get(ALIASES.get(name, name)) or {}
         return 0 if peer.get("Online") else 1
     if args.others:
         for o in others:

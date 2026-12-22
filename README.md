@@ -51,11 +51,11 @@ In this order:
 6. Open the address and sign in with the office's password. Say hello to the agent on the Intake floor. It asks you a few questions, and then you can put agents to work.
 7. At https://login.tailscale.com/admin/machines choose **Disable key expiry** from the laptop's menu, or it drops out after some months.
 
-If `setup` stops, or you stop it, type `agent-office setup` again. It goes on where it was and does nothing twice.
+If `setup` stops, or you stop it, type `agent-office setup` again. It goes on where it was and does nothing twice. Where the laptop slept while it worked, it may need the laptop's own password once more, and says so.
 
-A laptop installed again gets its old office back: give it the old name. While that office is off, `setup` asks whether this is its computer, installed again, and on yes uses its repository and its place in the list as they are. An office that is on is never taken over. In Tailscale's admin page, remove the laptop's old entry, so the new one gets its name.
+A laptop installed again gets its old office back: give it the old name. While that office is off, `setup` asks whether this is its computer, installed again, and on yes uses its repository and its place in the list as they are. An office that is on is never taken over. Before the Tailscale sign-in it says how to remove the laptop's old entry there, so that the new one gets its name, and waits. If you skip that, Tailscale calls the laptop `<name>-1`: everything works, and `setup` says once how to rename it. After a setup that stopped halfway, before the office was in the list, it asks the same question about the saved data it finds under that name.
 
-What it does: it clones and builds the office's `dev` branch in `~/agent-office-<name>`, makes the private repository `agent-office-data-<name>` beside your other offices' data, adds the office to your list of offices, starts it, turns on its voice if one of your offices makes the voices, and looks whether the offices that are on are linked. The machine's own settings are in `~/.config/mint-dev-config/office`, outside this repository. An agent cannot run it.
+What it does: it clones and builds the office's `dev` branch in `~/agent-office-<name>`, makes the private repository `agent-office-data-<name>` beside your other offices' data, adds the office to your list of offices, writes down there what the machine is and can do (`machine-profiles/<name>/`: model, processor, memory, graphics card, disk, how many workers and why; what is there already is never changed), starts it, turns on its voice if one of your offices makes the voices, and looks whether the offices that are on are linked. The machine's own settings are in `~/.config/mint-dev-config/office`, outside this repository. An agent cannot run it.
 
 ### Mint 22.3 and 27
 

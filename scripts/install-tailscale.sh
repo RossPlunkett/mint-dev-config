@@ -51,4 +51,5 @@ fi
 if check --expires; then
     printf 'One thing only you can do, or this machine drops out after some months: open\n    https://login.tailscale.com/admin/machines\nfind %s, and choose "Disable key expiry" from its menu (the three dots).\n' "$name"
 fi
-check && printf 'Tailscale is up, now and at every start of this machine.\n'
+# What is left (another name, another office) it says itself; the setting up is done.
+if check; then printf 'Tailscale is up, now and at every start of this machine.\n'; fi

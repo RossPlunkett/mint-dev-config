@@ -26,7 +26,8 @@ EOF
     printf '%s\nstatus=$?; cut after; exit $status\n' "$2" >>"$bin/$1"
     chmod +x "$bin/$1"
 }
-stub gh 'case "$1 $2" in
+stub gh '[[ ! -e "$WORK/offline" ]] || exit 1
+case "$1 $2" in
     "auth status") [[ -e "$WORK/github" ]] ;;
     "auth login") [[ ! -e "$WORK/no-github" ]] && touch "$WORK/github" ;;
     "auth setup-git") ;;
@@ -36,8 +37,12 @@ stub gh 'case "$1 $2" in
     "repo view") cat "$WORK/hub/${3#*/}" 2>/dev/null ;;
     *) false ;;
 esac'
-stub npm 'if [[ "$1" == run ]]; then mkdir -p dist/server/server; touch dist/server/server/{cli,join,install-cli,tailnet-listener}.js; fi'
-stub sudo '[[ "$1" == -n ]] || [[ "$1" == -v ]] || "$@"'
+stub npm 'if [[ "$1" == run ]]; then [[ ! -e "$WORK/lid" ]] || mv "$WORK/lid" "$WORK/lapsed"; mkdir -p dist/server/server; touch dist/server/server/{cli,join,install-cli,tailnet-listener}.js; fi'
+stub sudo 'case "$1" in
+    -n) [[ ! -e "$WORK/lapsed" ]] ;;
+    -v) read -r -s -p "[sudo] password: " _ </dev/tty; rm -f "$WORK/lapsed" ;;
+    *) "$@" ;;
+esac'
 stub hostname 'echo Attic.lan'
 stub ss '[[ "$*" != *5100 ]] || echo LISTEN'
 stub tailscale 'case "$*" in
@@ -64,7 +69,8 @@ stub node 'case "$2" in
         else
             python3 - "$AGENT_OFFICE_CODEX" "$@" <<PY
 import json, subprocess, sys
-at, name, _, port, _, repo, _, host = sys.argv[1:]
+at, name, _, port, _, repo = sys.argv[1:7]
+host = sys.argv[8] if len(sys.argv) > 8 else name
 book = json.load(open(at + "/codex.json"))
 if any(o["name"] == name for o in book["offices"]): sys.exit()
 book["offices"].append({"name": name, "machine": name, "tailscaleHostname": host, "port": int(port), "dataRepo": repo})
@@ -72,6 +78,7 @@ json.dump(book, open(at + "/codex.json", "w"))
 for step in ("commit -qam join", "push -q origin HEAD:main"): subprocess.run(["git", "-C", at, *step.split()], check=True)
 PY
         fi ;;
+    describe-machine) [[ ! -e "$WORK/no-profile" ]] && echo "$3 $4 $5" >"$WORK/profile" ;;
     voice) mkdir -p "$AGENT_OFFICE_HOME/.agent-office"; [[ "$3" != on ]] || echo "{\"mode\": \"on\"}" >"$AGENT_OFFICE_HOME/.agent-office/voice.json" ;;
     *) env >"$WORK/env"; echo "$*" >"$WORK/args"
         mkdir -p "$AGENT_OFFICE_HOME/.agent-office"; echo 4242 >"$AGENT_OFFICE_HOME/.agent-office/hook-port"
@@ -80,6 +87,7 @@ esac'
 stub curl 'case "$*" in
     *localhost:51*) ls "$WORK"/on/agent-office-*.service >/dev/null 2>&1 && [[ -e "$WORK/args" ]] ;;
     *4242/office/status/links) cat "$WORK/links" ;;
+    *https://github.com/*) [[ ! -e "$WORK/offline" ]] ;;
     *100.64.0.2:4700*) ;;
     *) false ;;
 esac'
@@ -110,7 +118,7 @@ machine() {
   "b": {"DNSName": "studio.fixture.ts.net.", "UserID": 1, "Online": false, "TailscaleIPs": ["100.64.0.3"]}}}' >"$WORK/signed-in"
     echo '{"x230":"green","studio":"red"}' >"$WORK/links"
 }
-everything=$'Name=\nnew office password=long enough\nagain:=long enough'
+everything=$'Name=\n[sudo] password: =mine\nnew office password=long enough\nagain:=long enough'
 setup() { # [the answers]
     rm -f "$WORK/screen" "$WORK/screen.status"
     env -i HOME="$WORK/home" PATH="$bin:/usr/bin:/bin" TERM=dumb WORK="$WORK" ANSWERS="${1-$everything}" GIT_CONFIG_NOSYSTEM=1 \
@@ -125,6 +133,7 @@ works() { # one office, one entry, one repository, and all of it as it should be
     [[ "$(ls "$WORK/on")" == agent-office-attic.service ]] || fail "$1: there runs: $(ls "$WORK/on")"
     [[ "$(cat "$WORK/args")" == 'bin/agent-office.js --port 5101 --host tailnet --no-open' ]] || fail "$1: the office runs as $(cat "$WORK/args")"
     grep -q '"mode": "on"' "$WORK/home/.agent-office-attic/.agent-office/voice.json" || fail "$1: the voice is not on"
+    [[ "$(cat "$WORK/profile")" == 'attic 5101 Me/agent-office-data-attic' ]] || fail "$1: no profile of the machine"
     says 'The office attic is running.'
 }
 
@@ -158,7 +167,7 @@ setup '' && [[ ! -e "$WORK/home/.agent-office-attic/.agent-office/voice.json" ]]
 pass 'run again it asks nothing, does nothing twice, and leaves the office alone'
 
 for cut in 'gh auth login*' 'gh repo clone*' 'gh repo create*' 'sudo -v' 'tailscale up*' 'tailscale serve --bg*' 'npm ci*' 'npm run build' \
-    'node bin/agent-office.js join*' 'sudo echo tools' 'systemd-run*' 'node bin/agent-office.js voice on' 'node bin/agent-office.js voice keys on'; do
+    'node bin/agent-office.js join*' 'node bin/agent-office.js describe-machine*' 'sudo echo tools' 'systemd-run*' 'node bin/agent-office.js voice on' 'node bin/agent-office.js voice keys on'; do
     for when in before after; do
         machine
         echo "$when $cut" >"$WORK/cut"
@@ -174,7 +183,7 @@ pass 'cut off at any step and run again, it goes on: one repository, one entry, 
 # ---- names ----------------------------------------------------------------------------------------------------
 machine
 echo 'Agent Office data (of another machine)' >"$WORK/hub/agent-office-data-attic"
-setup $'Name=x230\nName=My Office\nName=\nName=attic\nName=cellar\nnew office password=short\nagain:=short\nnew office password=long enough\nagain:=long enough' || fail 'a second name does not work:'
+setup $'Name=x230\nName=My Office\nName=\nName=attic\ninstalled again?=no\nName=cellar\n[sudo] password: =mine\nnew office password=short\nagain:=short\nnew office password=long enough\nagain:=long enough' || fail 'a second name does not work:'
 says 'x230 is taken'; says 'Use only small letters'; says 'attic is taken'; says 'at least 8 characters'; says 'The office cellar is running.'
 [[ "$(offices)" == 'x230 studio cellar' && "$(cat "$WORK/hub/agent-office-data-attic")" == 'Agent Office data (of another machine)' ]] || fail 'the other machine lost its name'
 pass 'a name that is wrong, listed, or just taken by another machine is asked for again'
@@ -186,11 +195,30 @@ says 'You are not signed in to GitHub'; says 'agent-office setup again'
 [[ ! -e "$WORK/home/.config/mint-dev-config/office" ]] || fail 'without GitHub it kept a name'
 pass 'without GitHub it stops, says so, and has changed nothing'
 
+machine; touch "$WORK/offline"
+if setup; then fail 'it went on without internet'; fi
+says 'This computer has no internet'
+[[ "$(cat "$WORK/screen")" != *'signed in'* && "$(cat "$WORK/screen")" != *'Sign in'* ]] || fail 'without internet it speaks of signing in:'
+pass 'without internet it says that, and asks for no sign-in'
+
+machine; touch "$WORK/lid"
+setup "$everything"$'\n[sudo] password: =mine' || fail 'after the computer slept it does not go on:'
+works 'after the computer slept'; says 'This computer slept'
+[[ "$(sed -n '/That is all I need/,$p' "$WORK/screen")" == *'needed once more'*'[sudo] password:'* ]] || fail 'it asks without saying why:'
+pass 'where the computer slept meanwhile, it says why it needs the password once more'
+
+machine; touch "$WORK/no-profile"
+setup || fail 'without a profile there is no office:'
+says 'do not know yet what this computer can do'
+rm "$WORK/no-profile"; setup '' || fail 'the profile later:'
+works 'the profile later'
+pass 'a profile that could not be written down stops nothing, and is made up for later'
+
 machine; touch "$WORK/no-tailscale"
 setup || fail 'without Tailscale there is no office:'
 says 'The office attic is running.'; says 'Type: agent-office tailscale'
 rm "$WORK/no-tailscale"
-setup '' || fail 'Tailscale later does not work:'
+setup '[sudo] password: =mine' || fail 'Tailscale later does not work:'
 works 'Tailscale later'
 pass 'without Tailscale the office runs, and it says what to type; run again it links'
 
@@ -229,7 +257,7 @@ PY
 commits() { git --git-dir "$WORK/hub/codex.git" rev-list --count main; }
 
 machine; listed attic 5104 off
-setup $'Name=\ninstalled again?=yes\nnew office password=long enough\nagain:=long enough' || fail 'a computer installed again does not get its office back:'
+setup $'Name=\ninstalled again?=yes\n[sudo] password: =mine\nPress Enter when it is gone=\nnew office password=long enough\nagain:=long enough' || fail 'a computer installed again does not get its office back:'
 says 'The office attic is running.'
 [[ "$(offices)" == 'x230 studio attic' && "$(commits)" == 2 ]] || fail "the list was changed: $(offices)"
 [[ "$(ls "$WORK/hub")" == $'agent-office-data-attic\ncodex.git\noffice' && "$(cat "$WORK/hub/agent-office-data-attic")" == 'Agent Office data (made by the computer before)' ]] \
@@ -238,19 +266,41 @@ says 'The office attic is running.'
 [[ "$(cat "$WORK/args")" == 'bin/agent-office.js --port 5104 --host tailnet --no-open' ]] || fail "it runs on another port than the list says: $(cat "$WORK/args")"
 setup '' || fail 'run again after it was installed again:'
 says 'The office attic is running.'
+[[ "$(cat "$WORK/profile")" == 'attic 5104 Me/agent-office-data-attic' ]] || fail 'its profile is not looked after'
 pass 'a computer installed again takes its name back, with the repository and the entry that are there'
 
 machine; listed attic 5104 off
-setup $'Name=\ninstalled again?=no\nName=cellar\nnew office password=long enough\nagain:=long enough' || fail 'no is not another name:'
+# Its old self was not removed there, so Tailscale gives it another name.
+sed -i 's/"DNSName": "attic.fixture/"DNSName": "attic-1.fixture/; s/\("attic": {"DNSName": "attic\)-1/\1/' "$WORK/signed-in"
+setup $'Name=\ninstalled again?=yes\n[sudo] password: =mine\nPress Enter when it is gone=\nnew office password=long enough\nagain:=long enough' || fail 'a computer that Tailscale calls attic-1:'
+says 'choose Remove from its menu'; says 'The office attic is running.'; says 'Tailscale calls this computer attic-1'
+grep -q '^node bin/agent-office.js join attic .*--tailscale-hostname attic-1' "$WORK/calls" || fail 'the list is not told what Tailscale calls it'
+setup '' || fail 'attic-1 run again:'
+[[ "$(cat "$WORK/screen")" != *'calls this computer'* ]] || fail 'it says so a second time:'
+pass 'with its old self still on Tailscale it works under the name it got there, and says once how to rename it'
+
+machine; echo 'Agent Office data (made before the disk was wiped)' >"$WORK/hub/agent-office-data-attic"
+setup $'Name=\ninstalled again?=yes\n[sudo] password: =mine\nPress Enter when it is gone=\nnew office password=long enough\nagain:=long enough' || fail 'installed again after a setup that stopped halfway:'
+works 'installed again after a setup that stopped halfway'
+[[ "$(cat "$WORK/hub/agent-office-data-attic")" == *'before the disk was wiped)' ]] || fail 'its repository was made again'
+machine; echo 'Agent Office data (another)' >"$WORK/hub/agent-office-data-attic"
+sed -i 's/"Peer": {/"Peer": {"z": {"DNSName": "attic.fixture.ts.net.", "UserID": 1, "Online": true, "TailscaleIPs": ["100.64.0.9"]},/; s/"Self": {"DNSName": "attic\./"Self": {"DNSName": "attic-1./' "$WORK/signed-in"
+setup $'Name=\ninstalled again?=yes\n[sudo] password: =mine\nPress Enter when it is gone=\nName=cellar\n[sudo] password: =mine\nnew office password=long enough\nagain:=long enough' || fail 'the data of a computer that is on:'
+says 'The office attic is on, on another computer'; says 'The office cellar is running.'
+pass 'saved data without an office in the list is taken only on a yes, and never from a computer that is on'
+
+machine; listed attic 5104 off
+setup $'Name=\ninstalled again?=no\nName=cellar\n[sudo] password: =mine\nnew office password=long enough\nagain:=long enough' || fail 'no is not another name:'
 says 'Choose another name.'; says 'The office cellar is running.'
 pass 'a computer that is not that one chooses another name'
 
 machine; listed attic 5104 on; cp "$WORK/signed-in" "$WORK/status"
-setup $'Name=attic\nName=cellar\nnew office password=long enough\nagain:=long enough' || fail 'an office that is on:'
+setup $'Name=attic\nName=cellar\n[sudo] password: =mine\nnew office password=long enough\nagain:=long enough' || fail 'an office that is on:'
 says 'attic is taken'; says 'The office cellar is running.'
 [[ "$(cat "$WORK/screen")" != *'installed again?'* ]] || fail 'it asked to take over an office that is on'
+grep -qx 'repo=Me/agent-office-data-cellar' "$WORK/home/.config/mint-dev-config/office" && [[ -e "$WORK/hub/agent-office-data-cellar" ]] || fail 'the new office got the data of the one that is on'
 machine; listed attic 5104 on
-setup $'Name=\ninstalled again?=yes\nnew office password=long enough\nagain:=long enough\nName=cellar\nnew office password=long enough\nagain:=long enough' || fail 'an office that turns out to be on:'
+setup $'Name=\ninstalled again?=yes\n[sudo] password: =mine\nPress Enter when it is gone=\nnew office password=long enough\nagain:=long enough\nName=cellar\n[sudo] password: =mine\nnew office password=long enough\nagain:=long enough' || fail 'an office that turns out to be on:'
 says 'The office attic is on, on another computer'; says 'The office cellar is running.'
 [[ "$(offices)" == 'x230 studio attic cellar' && ! -e "$WORK/on/agent-office-attic.service" ]] || fail 'an office that is on was taken over'
 pass 'an office that is on is never taken over'
