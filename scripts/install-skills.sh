@@ -44,7 +44,7 @@ warn() { printf '%-9s %s\n' "$1" "$2" >&2; }
 
 [[ -f "$MANIFEST" ]] || { warn error "missing manifest $MANIFEST"; exit 1; }
 
-safe_name() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; }
+safe_name() { [[ "$1" =~ ^_?[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; }
 safe_subdir() {
     [[ -n "$1" && "$1" != /* && ! "$1" =~ (^|/)\.\.?(/|$) ]]
 }
