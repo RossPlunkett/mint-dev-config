@@ -312,3 +312,11 @@ output="$(cd "$repo" && "$punt" save tidy "$work/titled.md" 2>&1)" || fail 'save
 message="$(git -C "$remote" log -1 --format=%B main)"
 [[ "$message" == 'punt: Tidy ~/notes'* && "$message" != *"$work"* ]] || { output="$message"; fail 'home folder named in the commit message'; }
 pass 'the commit message writes the home folder as ~'
+
+# A word picks by the punt's name, not by the branch it is on.
+setup named
+git -C "$repo" switch -q -c feature/widget
+save "$repo" widget; sleep 1; save "$repo" other
+take "$repo" widget
+grep -Eq '^Picked up: punt-.*-widget\.md$' <<<"$output" || fail 'the word matched the branch'
+pass 'a word picks by the name of the punt'
