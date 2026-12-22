@@ -52,7 +52,7 @@ Current machine: `~/.local/bin/pi` points to `~/.pi/agent/bin/pi`, which selects
 | `settings.json` → `subagents` | Medium child thinking; all built-in roles inherit the session's tools; installer resolves bridge and instruction-loader paths for foreground/background children while leaving ambient UI extensions out. Model normally inherits the parent unless explicitly overridden. |
 | `prompts/browser-test.md` | `/browser-test <url and flow>`: named isolated Playwright CLI work, screenshots, console/network checks, 60-second idle timeout, close browser on success/failure. |
 | `settings.json` → terminal | Fullscreen UI, compact startup header, inline images where supported, terminal progress hints. |
-| Shared skills | `~/.agents/skills`, installed separately by `scripts/install-skills.sh`; same copies used by Pi/OMP and compatibility links for other CLIs. No duplicate Pi skill tree. |
+| Shared skills | `~/.agents/skills`, installed separately by `scripts/install-skills.sh`; the one folder every agent reads (`~/.claude/skills` links to it). No duplicate Pi skill tree. |
 
 The auto-namer sends excerpts of the first three user prompts (up to 600 characters each) to Claude as an additional subscription query. It runs even when the main model is OpenAI, and can run outside the TUI. This is deliberate installed behavior, not authority to launch coding helpers via shell. Disable automatic naming by switching the package manifest to a display-only widget if that query/privacy trade-off is unsuitable.
 

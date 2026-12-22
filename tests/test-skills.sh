@@ -20,9 +20,8 @@ printf 'example\t%s\tskills/demo\tdemo\n' "$remote" >"$fixture/manifests/skills.
 HOME="$work/home" bash "$fixture/scripts/install-skills.sh" >/dev/null
 cmp "$remote/skills/demo/SKILL.md" "$work/home/.agents/skills/demo/SKILL.md" || fail 'upstream skill not preferred'
 cmp "$remote/skills/demo/reference.txt" "$work/home/.agents/skills/demo/reference.txt" || fail 'upstream resource missing'
-for dir in .claude/skills .codex/skills .config/opencode/skills; do
-    cmp "$remote/skills/demo/SKILL.md" "$work/home/$dir/demo/SKILL.md" || fail "skill unavailable in $dir"
-done
+[[ "$(readlink "$work/home/.claude/skills")" == "$work/home/.agents/skills" ]] || fail 'Claude skills folder is not the shared one'
+[[ ! -e "$work/home/.codex/skills" && ! -e "$work/home/.config/opencode/skills" ]] || fail 'duplicate compatibility folders created'
 [[ ! -e "$work/home/.pi/agent/skills" && ! -e "$work/home/.omp/agent/skills" ]] || fail 'duplicate native skill locations created'
 pass 'online installation prefers upstream and preserves skill resources across agent surfaces'
 
@@ -68,3 +67,17 @@ HOME="$legacy" bash "$fixture/scripts/install-skills.sh" >/dev/null 2>&1
 [[ ! -e "$legacy/.pi/agent/skills" && ! -e "$legacy/.omp/agent/skills" && ! -e "$old_store" ]] || fail 'legacy duplicate skills remain'
 cmp "$fixture/fallback-skills/example/demo/SKILL.md" "$legacy/.claude/skills/demo/SKILL.md" || fail 'compatibility link not migrated'
 pass 'legacy skill aliases migrate to one shared copy without native duplicates'
+
+# Skills an agent already had move into the shared folder; a second copy of a
+# name is backed up, and Codex's built-ins stay where they are.
+mixed="$work/mixed"
+mkdir -p "$mixed/.claude/skills/own" "$mixed/.codex/skills/.system" "$mixed/.codex/skills/own" "$mixed/elsewhere/linked"
+printf 'claude copy\n' >"$mixed/.claude/skills/own/SKILL.md"
+printf 'codex copy\n' >"$mixed/.codex/skills/own/SKILL.md"
+ln -s ../../elsewhere/linked "$mixed/.claude/skills/linked"
+HOME="$mixed" bash "$fixture/scripts/install-skills.sh" >/dev/null 2>&1
+[[ -L "$mixed/.claude/skills" && "$(cat "$mixed/.claude/skills/own/SKILL.md")" == 'claude copy' ]] || fail 'own skill not moved to the shared folder'
+[[ "$(readlink -f "$mixed/.agents/skills/linked")" == "$mixed/elsewhere/linked" ]] || fail 'relative skill link broken by the move'
+[[ -d "$mixed/.codex/skills/.system" && ! -e "$mixed/.codex/skills/own" ]] || fail 'Codex folder not reduced to built-ins'
+[[ "$(cat "$mixed"/.config-backups/skills-*/.codex/skills/own/SKILL.md)" == 'codex copy' ]] || fail 'second copy not backed up'
+pass 'agent folders are consolidated into one shared skills folder'
