@@ -197,6 +197,8 @@ rm "$talk/typed"; voice_type; sleep 0.3; voice_type cancel
 [[ ! -e "$talk/typed" && ! -e "$talk/run/voice-type/pid" ]] || fail 'cancelled dictation typed'
 TIDIED='Run the tests now.' voice_type start; sleep 0.3; TIDIED='Run the tests now.' voice_type start; TIDIED='Run the tests now.' voice_type stop
 [[ "$(cat "$talk/typed")" == 'Run the tests now.' && -z "$(ls "$talk/run/voice-type")" ]] || fail 'a held key does not type, or a recording was kept'
+TIDIED=$'Run the tests.\n\nThen tell me.' voice_type start; sleep 0.3; TIDIED=$'Run the tests.\n\nThen tell me.' voice_type stop
+[[ "$(cat "$talk/typed")" == 'Run the tests. Then tell me.' ]] || fail 'a line break was typed, which sends what was said'
 rm "$talk/typed"; voice_type stop; [[ ! -e "$talk/typed" ]] || fail 'letting go without a recording typed'
 pass 'dictation types tidied words, keeps no recording, and can be dropped'
 

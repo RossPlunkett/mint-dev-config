@@ -51,7 +51,8 @@ stop() {
     text="$(curl -fsS --max-time 60 -H 'content-type: audio/wav' --data-binary @"$mine" "$listen/transcribe" | python3 -Ic 'import json,sys; print(json.load(sys.stdin)["text"], end="")')" || { rm -f "$mine"; say 'Could not turn that into text' 4000; exit 1; }
     rm -f "$mine"
     [[ -n "$text" ]] || { say 'Heard nothing'; exit 0; }
-    printf '%s' "$text" | tidy | xdotool type --clearmodifiers --delay 4 --file -
+    # On one line: a line break would be typed as Enter, and send it.
+    printf '%s' "$text" | tidy | tr -s '\n\t ' ' ' | xdotool type --clearmodifiers --delay 4 --file -
 }
 
 case "${1:-toggle}" in
