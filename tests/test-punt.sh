@@ -32,7 +32,7 @@ punt="$HOME/.claude/skills/pick-up/../punt/scripts/punt-git"
 pass 'punt and pick-up install into the shared skills folder and reach Claude'
 
 draft="$work/the draft.md"
-printf '# The login fix\n\nThe tests pass; the redirect is next. See %s/notes.\n' "$HOME" >"$draft"
+printf '# The login fix\n\nThe tests pass; the redirect is next. See %s/notes. Run it in %s.\n' "$HOME" "$HOME" >"$draft"
 
 commit() { # repository, file, text
     printf '%s\n' "$3" >"$1/$2"
@@ -87,7 +87,7 @@ only_punt "$remote" feature/login
 [[ "$(git -C "$remote" for-each-ref | wc -l)" == 2 ]] || fail 'more than the work branch pushed'
 text="$(git -C "$remote" show "feature/login:$(waiting "$remote" feature/login)")"
 [[ "$text" == '# The login fix'* && "$text" == *'branch `feature/login`'* && "$text" == *'Uncommitted paths: 3'* ]] || fail "punt text: $text"
-[[ "$text" == *'See ~/notes.'* && "$text" != *"$work"* ]] || fail 'home folder named in the punt'
+[[ "$text" == *'See ~/notes. Run it in ~.'* && "$text" != *"$work"* ]] || fail 'home folder named in the punt'
 pass 'a work branch goes up with its waiting commits, and a dirty checkout stays as it was'
 
 # On a second clone: pick up, once.

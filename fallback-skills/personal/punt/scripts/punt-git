@@ -218,7 +218,11 @@ save() {
     fi
     local text
     text="$(cat "$file")"
-    [[ -z "${HOME:-}" || "$HOME" == / ]] || text="${text//"$HOME/"/'~/'}"
+    if [[ -n "${HOME:-}" && "$HOME" != / ]]; then
+        text="${text//"$HOME/"/'~/'}"
+        # The home folder itself too, where its name ends.
+        while [[ "$text" =~ ^(.*)"$HOME"([^[:alnum:]_-].*)?$ ]]; do text="${BASH_REMATCH[1]}~${BASH_REMATCH[2]}"; done
+    fi
     printf '%s' "$text" >"$work/text"
 
     topic="$(printf '%s' "$topic" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | cut -c1-40)"
