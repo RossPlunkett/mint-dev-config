@@ -134,6 +134,18 @@ take "$work/colleague"; says 'Marked done on: remote origin, branch main'
 take "$repo"; says 'Nothing is waiting.'
 pass 'a punt done on one branch is done on all'
 
+# A mark that cannot be written must leave the remote alone, not delete the branch.
+setup unwritable
+git -C "$repo" switch -q -c feature/unwritable; commit "$repo" one.txt one
+save "$repo"
+git clone -q "$remote" "$work/readonly clone"
+refs="$(git -C "$remote" for-each-ref)"
+chmod -R a-w "$work/readonly clone/.git/objects"
+! output="$(cd "$work/readonly clone" && "$punt" take 2>&1)" || { chmod -R u+w "$work/readonly clone/.git/objects"; fail 'take claimed success without a mark'; }
+chmod -R u+w "$work/readonly clone/.git/objects"
+[[ "$(git -C "$remote" for-each-ref)" == "$refs" ]] || fail 'a failed mark changed the remote'
+pass 'a mark that cannot be written changes nothing on the remote'
+
 # The remote's default branch is shared, whatever its name.
 setup trunk
 git -C "$remote" branch trunk main; git -C "$remote" symbolic-ref HEAD refs/heads/trunk

@@ -94,6 +94,8 @@ is_shared() {
 # 0: it is there. 1: refused. 2: the branch moved meanwhile; look again.
 push_commit() {
     local before="${heads[$2]:-}"
+    # An empty commit here would push ":branch", which deletes the branch.
+    [[ "$1" =~ ^[0-9a-f]{40,64}$ ]] || die "no commit to push to $2; nothing was changed"
     if git push --quiet --no-follow-tags --recurse-submodules=no "$remote" "$1:refs/heads/$2" \
         >/dev/null 2>"$work/err" </dev/null; then
         heads[$2]="$1"
@@ -319,7 +321,7 @@ find_waiting() {
 }
 
 take() {
-    local words="$1" file where from sha entry marker marked status attempt others
+    local words="$1" file where from sha entry marker marked status attempt others mark
     for ((attempt = 1; attempt <= ATTEMPTS; attempt++)); do
         find_waiting
         IFS=$'\t' read -r file where from sha < <(grep -iF -- "${words// /-}" "$work/waiting" || true) || true
@@ -345,17 +347,20 @@ take() {
         marked=''
         if [[ "$where" == remote ]]; then
             for target in "$from" "$marker"; do
-                status=0; push_commit "$(done_commit "$target")" "$target" || status=$?
+                mark="$(done_commit "$target")" || die "the mark for $file could not be written; nothing was changed"
+                status=0; push_commit "$mark" "$target" || status=$?
                 ((status != 2)) || continue 2
                 if ((status == 0)); then marked="remote $remote, branch $target"; break; fi
             done
         elif [[ "$where" == local && "$from" == "${file%.md}" &&
             -z "$(git for-each-ref --format='%(worktreepath)' "refs/heads/$from")" ]]; then
-            git update-ref -m 'punt picked up' "refs/heads/$from" "$(done_commit "$from")" "$sha" 2>/dev/null || continue
+            mark="$(done_commit "$from")" || die "the mark for $file could not be written; nothing was changed"
+            git update-ref -m 'punt picked up' "refs/heads/$from" "$mark" "$sha" 2>/dev/null || continue
             marked="local branch $from, as the punt itself is only on this machine"
         fi
         if [[ -z "$marked" ]]; then
-            git update-ref -m 'punt picked up' "refs/heads/$marker" "$(done_commit "$marker")" '' 2>/dev/null || continue
+            mark="$(done_commit "$marker")" || die "the mark for $file could not be written; nothing was changed"
+            git update-ref -m 'punt picked up' "refs/heads/$marker" "$mark" '' 2>/dev/null || continue
             marked="local branch $marker only${problem:+ ($problem)}"
             [[ "$where" == local ]] || marked+='; other machines still see it waiting'
         fi
