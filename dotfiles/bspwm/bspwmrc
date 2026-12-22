@@ -48,6 +48,9 @@ if [ -z "$RICE_TEST" ]; then
   "$HOME/.local/bin/session-idle"
   pgrep -x nm-applet >/dev/null || nm-applet &
   pgrep -x copyq >/dev/null || copyq &
+  # Shows the password window for programs that need root, like the USB image writer. Without it they wait for ever.
+  polkit=/usr/lib/policykit-1-gnome/polkit-gnome-authentication-agent-1
+  pgrep -u "$UID" -f "^$polkit" >/dev/null || "$polkit" &
   # Once a login, not once a boot: this directory outlives a logout while services or ssh keep the user around.
   dex_done="$XDG_RUNTIME_DIR/rice-dex-done${XDG_SESSION_ID:+-$XDG_SESSION_ID}"
   [ -e "$dex_done" ] || { touch "$dex_done"; dex --autostart --environment bspwm & }
