@@ -473,7 +473,8 @@ agent_above() {
   return 1
 }
 
-# From the list of offices: owner (whose data repositories they are), taken <name>, host (who makes the voices).
+# From the list of offices: owner (whose data repositories they are), taken <name>, host (who makes the voices),
+# before <name> (the port and data repository of an office that agent-office setup made under that name).
 codex_says() {
   python3 - "$CODEX/codex.json" "$@" <<'PY'
 import json, sys
@@ -483,6 +484,9 @@ if what == "owner":
     print(next(o["dataRepo"] for o in offices if o["name"] == book["head"]).split("/")[0])
 elif what == "host":
     print(next((o["name"] for o in offices if o.get("voice")), ""))
+elif what == "before":
+    was = next((o for o in offices if o["name"] == o["machine"] == sys.argv[3]), None)
+    sys.exit(print(was["port"], was["dataRepo"]) if was else 1)
 else:
     name = sys.argv[3]
     sys.exit(0 if any(name in (o["name"], o["machine"], (o.get("tailscaleHostname") or "").split(".")[0].lower()) for o in offices) else 1)
@@ -512,28 +516,50 @@ free_port() {
   die "no free port between 5100 and 5199"
 }
 
+RESERVED='^(generic|head|pie|inspiron|raspberrypi|railway-1|x230|masterpad|5379|voice-keys|data|data-.*)$'
 why_not_name() {
   if [[ ! "$1" =~ $NAME_RULE || ! "$1" =~ [a-z] ]]; then say "Use only small letters, digits and hyphens, at most 40, with a letter or digit at both ends and at least one letter."
-  elif [[ "$1" =~ ^(generic|head|pie|inspiron|raspberrypi|railway-1|x230|masterpad|5379|voice-keys|data|data-.*)$ ]] || [[ "$1" == "$TAKEN" ]] || codex_says taken "$1"; then say "$1 is taken. Choose another name."
+  elif [[ "$1" =~ $RESERVED ]] || [[ "$1" == "$TAKEN" ]] || codex_says taken "$1"; then say "$1 is taken. Choose another name."
   fi
+}
+
+# The office that a computer made under this name before, while it isn't on Tailscale: "port repository", which
+# this computer may take over when it is that one, installed again.
+was_before() {
+  [[ ! "$1" =~ $RESERVED && "$1" != "$TAKEN" ]] || return 1
+  codex_says before "$1" || return 1
+  ! "$SCRIPTS/tailscale-check.py" --on "$1"
 }
 
 setup_name() {
   local default name why
   git -C "$CODEX" pull --quiet --ff-only 2>/dev/null || true
   default="$(hostname | tr '[:upper:]' '[:lower:]' | sed -E 's/\..*//; s/[^a-z0-9]+/-/g; s/^-+//' | cut -c 1-40 | sed -E 's/-+$//')"
-  [[ -z "$(why_not_name "$default")" ]] || default=''
+  [[ -z "$(why_not_name "$default")" ]] || was_before "$default" >/dev/null || default=''
   say "" "Give this computer's office a name. Your other offices show it."
+  local was='' yes
   while :; do
     read -r -p "Name${default:+ [$default]}: " name || die "nothing was changed"
     name="${name:-$default}"
     why="$(why_not_name "$name")"
     [[ -n "$why" ]] || break
+    if was="$(was_before "$name")"; then
+      read -r -p "There is an office $name already, and it is off. Is this its computer, installed again? (yes/no): " yes || die "nothing was changed"
+      [[ ! "$yes" =~ ^[Yy] ]] || break
+      was=''
+      say "Choose another name."
+      continue
+    fi
     say "$why"
   done
   mkdir -p "$(dirname "$OWN_FILE")"
-  # The mark tells this machine's data repository from one that another machine made under the same name.
-  printf 'name=%s\nport=%s\nmark=%s\n' "$name" "$(free_port)" "$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')" >"$OWN_FILE.new"
+  if [[ -n "$was" ]]; then
+    # Its port, repository and entry as they are; checked again once this computer is on Tailscale.
+    printf 'name=%s\nport=%s\nrepo=%s\nagain=yes\n' "$name" "${was% *}" "${was#* }" >"$OWN_FILE.new"
+  else
+    # The mark tells this machine's data repository from one that another machine made under the same name.
+    printf 'name=%s\nport=%s\nmark=%s\n' "$name" "$(free_port)" "$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')" >"$OWN_FILE.new"
+  fi
   mv "$OWN_FILE.new" "$OWN_FILE"
 }
 
@@ -654,6 +680,17 @@ cmd_setup() {
     # What stays wrong is said at the end.
     if "$SCRIPTS/install-tailscale.sh" --me "$MACHINE" --port "$PORT"; then keep tailscale yes; fi
   fi
+  # A computer installed again takes over its office only while the one of that name is off: never two of one office.
+  if [[ "$(own again)" == yes ]]; then
+    [[ "$(tailscale_check --state)" == Running ]] \
+      || die "Whether the office $MACHINE is off can only be seen once this computer is on Tailscale. Type: agent-office tailscale. $AGAIN"
+    if "$SCRIPTS/tailscale-check.py" --on "$MACHINE"; then
+      say "" "The office $MACHINE is on, on another computer, so this one cannot be it. Choose another name."
+      rm -f "$OWN_FILE"
+      exec env -u AGENT_OFFICE_MACHINE "$SELF" setup "$MACHINE"
+    fi
+    keep again checked
+  fi
   setup_password
   say "" "That is all I need from you. The rest takes a while, and you can leave it alone."
 
@@ -672,7 +709,8 @@ cmd_setup() {
   setup_voice
   if [[ "$(tailscale_check --state)" == Running ]]; then
     setup_links
-    wrong="$(tailscale_check)" || NOTES+=("$wrong")
+    # An office in the list that isn't on Tailscale at all is retired, or its own machine's to put right.
+    wrong="$(tailscale_check --here)" || NOTES+=("$wrong")
   else NOTES+=("Tailscale is not on, so this office is linked to no other. Type: agent-office tailscale"); fi
   if tailscale_check --expires; then
     NOTES+=("This computer drops out of Tailscale after some months. To stop that, open https://login.tailscale.com/admin/machines, find $("$SCRIPTS/tailscale-check.py" --me "$MACHINE" --name), and choose Disable key expiry from its menu.")

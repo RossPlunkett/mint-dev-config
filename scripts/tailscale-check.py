@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 """What is wrong with Tailscale on this machine, in words, each with the one command that puts it right.
 
-  tailscale-check.py [--me OFFICE] [--port PORT] [--links | --name | --page | --state | --expires | --others]
+  tailscale-check.py [--me OFFICE] [--port PORT] [--links | --here | --name | --page | --state | --expires | --others | --on OFFICE]
 
 The Agent Offices link over Tailscale and nothing else, so this is what stands between them. The office says the same on
 its page while it runs (new-agent-office, src/server/link/tailscale-trouble.ts).
 
   (nothing)  every trouble; exit 1 when there is one
   --links    only what keeps this office from the others, or one of the others from it
+  --here     every trouble but an office that isn't on Tailscale at all: retired, or for its own machine to put right
   --name     the name this machine should have on Tailscale
   --page     where this office is opened from another machine
   --state    tailscaled's own word: Running, Stopped, NeedsLogin..., or none
   --expires  nothing; exit 0 when this machine's sign-in runs out one day
   --others   each other office whose machine is on now, and its address and port
+  --on       nothing; exit 0 when that office's machine is on Tailscale now (never this machine itself)
 
 Offices are read from ~/office-codex/codex.json (AGENT_OFFICE_CODEX), where there is one. It changes nothing.
 """
@@ -45,7 +47,8 @@ def main():
     args = argparse.ArgumentParser()
     args.add_argument("--me")
     args.add_argument("--port", type=int)
-    for flag in ("links", "name", "page", "state", "expires", "others"):
+    args.add_argument("--on")
+    for flag in ("links", "here", "name", "page", "state", "expires", "others"):
         args.add_argument(f"--{flag}", action="store_true")
     args = args.parse_args()
 
@@ -71,6 +74,10 @@ def main():
     others = [o for o in offices if mine and o is not mine]
     peers = {ALIASES.get(first(p), first(p)): p for p in ((status or {}).get("Peer") or {}).values()}
     there = {o["name"]: peers.get(ALIASES.get(host(o), host(o))) for o in others}
+    if args.on:
+        office = next((o for o in offices if o["name"] == args.on), None)
+        peer = (peers.get(ALIASES.get(host(office), host(office))) or {}) if office else {}
+        return 0 if peer.get("Online") else 1
     if args.others:
         for o in others:
             peer = there[o["name"]] or {}
@@ -127,6 +134,8 @@ def main():
             for o in others:
                 peer, there_up = there[o["name"]], f"On {o['name']}: sudo tailscale up --ssh --hostname={host(o)}"
                 if not peer:
+                    if args.here:
+                        continue
                     trouble(f"{o['name']} is not on your Tailscale: it is signed out there, or in to another account.", there_up)
                 elif peer.get("Expired"):
                     trouble(f"The sign-in of {o['name']} to Tailscale has expired.", f"{there_up} --force-reauth")

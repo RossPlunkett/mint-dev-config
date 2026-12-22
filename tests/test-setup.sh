@@ -78,7 +78,7 @@ PY
         trap "exit 0" TERM; while :; do sleep 0.1; done ;;
 esac'
 stub curl 'case "$*" in
-    *localhost:5101*) ls "$WORK"/on/agent-office-*.service >/dev/null 2>&1 && [[ -e "$WORK/args" ]] ;;
+    *localhost:51*) ls "$WORK"/on/agent-office-*.service >/dev/null 2>&1 && [[ -e "$WORK/args" ]] ;;
     *4242/office/status/links) cat "$WORK/links" ;;
     *100.64.0.2:4700*) ;;
     *) false ;;
@@ -208,3 +208,54 @@ done
 unset MARK
 [[ "$(offices)" == 'x230 studio' && ! -s "$WORK/calls" ]] || fail 'an agent changed something'
 pass 'an agent cannot run it'
+
+# ---- a computer installed again, and offices that are gone ------------------------------------------------------
+listed() { # an office in the list already: name, port, Tailscale peer (none, off or on)
+    python3 - "$WORK/seed/codex.json" "$WORK/signed-in" "$@" <<'PY'
+import json, sys
+codex, status, name, port, peer = sys.argv[1:]
+book = json.load(open(codex))
+book["offices"].append({"name": name, "machine": name, "port": int(port), "lan": None, "remote": None, "dataRepo": f"Me/agent-office-data-{name}", "metered": False, "backups": True, "robot": "pinwheel"})
+json.dump(book, open(codex, "w"), indent=2)
+if peer != "none":
+    st = json.load(open(status))
+    st["Peer"][name] = {"DNSName": f"{name}.fixture.ts.net.", "UserID": 1, "Online": peer == "on", "TailscaleIPs": ["100.64.0.9"]}
+    json.dump(st, open(status, "w"))
+PY
+    git -C "$WORK/seed" -c user.name=t -c user.email=t@t commit -qam "$1"
+    git -C "$WORK/seed" push -q origin HEAD:main 2>/dev/null
+    echo "Agent Office data (made by the computer before)" >"$WORK/hub/agent-office-data-$1"
+}
+commits() { git --git-dir "$WORK/hub/codex.git" rev-list --count main; }
+
+machine; listed attic 5104 off
+setup $'Name=\ninstalled again?=yes\nnew office password=long enough\nagain:=long enough' || fail 'a computer installed again does not get its office back:'
+says 'The office attic is running.'
+[[ "$(offices)" == 'x230 studio attic' && "$(commits)" == 2 ]] || fail "the list was changed: $(offices)"
+[[ "$(ls "$WORK/hub")" == $'agent-office-data-attic\ncodex.git\noffice' && "$(cat "$WORK/hub/agent-office-data-attic")" == 'Agent Office data (made by the computer before)' ]] \
+    || fail 'its repository was made again or changed'
+! grep -q '^gh repo create' "$WORK/calls" || fail 'it tried to make the repository again'
+[[ "$(cat "$WORK/args")" == 'bin/agent-office.js --port 5104 --host tailnet --no-open' ]] || fail "it runs on another port than the list says: $(cat "$WORK/args")"
+setup '' || fail 'run again after it was installed again:'
+says 'The office attic is running.'
+pass 'a computer installed again takes its name back, with the repository and the entry that are there'
+
+machine; listed attic 5104 off
+setup $'Name=\ninstalled again?=no\nName=cellar\nnew office password=long enough\nagain:=long enough' || fail 'no is not another name:'
+says 'Choose another name.'; says 'The office cellar is running.'
+pass 'a computer that is not that one chooses another name'
+
+machine; listed attic 5104 on; cp "$WORK/signed-in" "$WORK/status"
+setup $'Name=attic\nName=cellar\nnew office password=long enough\nagain:=long enough' || fail 'an office that is on:'
+says 'attic is taken'; says 'The office cellar is running.'
+[[ "$(cat "$WORK/screen")" != *'installed again?'* ]] || fail 'it asked to take over an office that is on'
+machine; listed attic 5104 on
+setup $'Name=\ninstalled again?=yes\nnew office password=long enough\nagain:=long enough\nName=cellar\nnew office password=long enough\nagain:=long enough' || fail 'an office that turns out to be on:'
+says 'The office attic is on, on another computer'; says 'The office cellar is running.'
+[[ "$(offices)" == 'x230 studio attic cellar' && ! -e "$WORK/on/agent-office-attic.service" ]] || fail 'an office that is on was taken over'
+pass 'an office that is on is never taken over'
+
+machine; listed old 4700 none
+setup || fail 'a first run beside an office that is gone:'
+[[ "$(cat "$WORK/screen")" != *'Still to do'* ]] || fail 'an office that is gone is a thing to do here:'
+pass 'an office in the list that is not on Tailscale is no thing to do for this computer'
