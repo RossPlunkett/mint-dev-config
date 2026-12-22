@@ -61,8 +61,9 @@ stop() {
 case "${1:-toggle}" in
     toggle) if recording; then stop; else start '🎤 Talk. Same key when done.'; fi ;;
     start) if ! recording; then start '🎤 Talk. Let go when done.'; fi ;;
+    free) if recording; then say '🎤 Listening. Tap 7 when done, or 8 to send it.' 600000; fi ;;
     stop | send) if recording; then stop "$1"; fi ;;
     cancel) if recording; then finish; rm -f "$wav"; say 'Dropped'; fi ;;
     tidy) tidy ;;
-    *) printf 'Usage: voice-type [toggle|start|stop|send|cancel|tidy]\n' >&2; exit 2 ;;
+    *) printf 'Usage: voice-type [toggle|start|free|stop|send|cancel|tidy]\n' >&2; exit 2 ;;
 esac

@@ -28,4 +28,7 @@ hold 0.9; [[ "$(xargs <"$work/calls")" == 'start stop' ]] || fail "holding 7 did
 : >"$work/calls"; hold 0.05; [[ "$(xargs <"$work/calls")" == 'start cancel' ]] || fail "a slip did: $(xargs <"$work/calls")"
 : >"$work/calls"; xdotool key Caps_Lock; hold 0.5; [[ "$(xargs <"$work/calls")" == 'start stop' ]] || fail 'Caps Lock got in the way'
 ! XDG_RUNTIME_DIR="$work" "$work/bin/voice-key" 2>/dev/null || fail 'a second one ran beside the first'
+: >"$work/calls"; xdotool key "$code" sleep 0.1 key "$code"; sleep 0.6; [[ "$(xargs <"$work/calls")" == 'start free' ]] || fail "two taps did: $(xargs <"$work/calls")"
+xdotool key "$eight"; sleep 0.5; [[ "$(xargs <"$work/calls")" == 'start free send' ]] || fail "the tap that ends it did: $(xargs <"$work/calls")"
+: >"$work/calls"; xdotool key "$eight" sleep 0.1 key "$eight" sleep 0.7 key "$code" sleep 0.1 key "$code"; sleep 0.6; [[ "$(xargs <"$work/calls")" == 'start free stop' ]] || fail "8 twice, then 7 twice did: $(xargs <"$work/calls")"
 printf 'ok - 7 and 8 on the number pad, held with Num Lock on, record and type, and 8 sends\n'
