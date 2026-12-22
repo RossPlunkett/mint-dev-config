@@ -1,5 +1,7 @@
 # Per-machine setup checklist
 
+**Guided version:** sign in to Claude Code (`claude auth login`), run `claude`, and type `/setup-machine`. It walks through every sign-in one step at a time; say done or skip.
+
 The bootstrap records software and portable preferences, not application login state. Bash can load private environment values from `~/.config/mint-dev-config/private.env`, outside the repository. Keep that file mode `0600`; never reproduce its values in logs or documentation.
 
 ## Remote access prerequisite

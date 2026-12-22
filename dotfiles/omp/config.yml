@@ -1,6 +1,6 @@
 setupVersion: 2
 modelRoles:
-  default: anthropic/claude-opus-5-5:medium
+  default: openai-codex/gpt-6.1-sol:medium
 dev:
   autoqaConsent: granted
 claudeResets:
