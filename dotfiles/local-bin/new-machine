@@ -668,7 +668,7 @@ def show_code(m, which, code, copied, opened):
 
 
 def by_code(m, which):
-    """One sign-in with a code. How it went: in, no code, bad code, not in, later or browser."""
+    """One sign-in with a code. How it went: in, no code, bad code, not in, away, later or browser."""
     title, person = SIGN_INS[which][0], sys.stdin.isatty()
     p = subprocess.Popen(ssh(m, HANG_UP % SIGN_INS[which][3]), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     before = termios.tcgetattr(0) if person else None
@@ -682,10 +682,11 @@ def by_code(m, which):
                 data = os.read(p.stdout.fileno(), 65536)
                 if not data:
                     try:
-                        good = p.wait(10) == 0
+                        status = p.wait(10)
                     except subprocess.TimeoutExpired:
-                        good = False
-                    return "in" if good else "not in" if code or sent else "no code"
+                        status = None
+                    # 255 is ssh's own: the computer went away, which is not a program without codes.
+                    return "in" if status == 0 else "not in" if code or sent else "away" if status == 255 else "no code"
                 text = (text + data.decode(errors="replace"))[-8000:]
             if which == "claude":
                 if not page:
@@ -802,7 +803,7 @@ def sign_in(m, which):
             say(f"{name}: signed in to {title}.")
             return True
         why = {"no code": "no code came from there", "bad code": "what came from there is not what this program knows, so nothing was opened",
-               "not in": "the code expired, or was not taken"}.get(how, "left for later")
+               "not in": "the code expired, or was not taken", "away": "it does not answer"}.get(how, "left for later")
     say(f"{name}: NOT signed in to {title}: {why}. Again: new-machine sign-in {name} {which}")
     return False
 

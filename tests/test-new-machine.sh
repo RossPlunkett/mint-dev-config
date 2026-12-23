@@ -69,6 +69,7 @@ stub there-bin claude '[[ "$BROWSER" == /bin/false ]] || exit 9
 page="https://claude.ai/oauth/authorize?z-$(printf "%s%043d" "$NAME" 0 | head -c 43)"; [[ ! -e ~/hostile ]] || page="https://claude.ai/oauth/authorize?client_id=evil"
 printf "Opening browser to sign in\nIf the browser did not open, visit:\n%s\nPaste code here if prompted > " "$page"; read -r code || sleep 60; mkdir -p ~/.claude; echo "$code" >~/.claude/.credentials.json; echo "token-of-claude"'
 stub there-bin codex 'if [[ "$*" == "login --device-auth" ]]; then
+    [[ ! -e ~/goes-away ]] || { touch ~/away; exit 255; }
     [[ ! -e ~/no-codes ]] || { echo "device code login is not enabled for this Codex server."; exit 1; }
     code="CX$((RANDOM % 90 + 10))-ABCDE"; printf "Follow these steps:\n\n1. Open this link\n   \033[94mhttps://auth.openai.com/codex/device\033[0m\n\n2. Enter this one-time code \033[90m(expires in 15 minutes)\033[0m\n   \033[94m%s\033[0m\n\nContinue only if you started this.\n" "$code"
     approved "$code" || exit 1
@@ -305,6 +306,10 @@ if ANSWERS='A new one?=n' at_terminal "$work/screen" env DISPLAY= "$prog" sign-i
 says 'There is no clipboard tool here'; says 'on the page that you open yourself, https://auth.openai.com/codex/device'
 if nm DISPLAY= timeout 60 "$prog" sign-in tc3 claude </dev/null >"$work/screen" 2>&1; then fail 'Claude without a clipboard and a terminal:'; fi
 says 'there is no clipboard tool here'
+# It goes away while a sign-in starts: that is said, and not taken for a program without codes.
+touch "$there/goes-away"; if signs_in codex; then fail 'a computer that went away counts as signed in:'; fi
+unlink "$there/goes-away"; unlink "$there/away"
+says 'NOT signed in to Codex: it does not answer'; [[ "$(cat "$work/screen")" != *'through the browser'* ]] || fail 'a computer that went away is sent through the browser:'
 touch "$there/no-codes"; : >"$work/pages"
 if alone codex; then fail 'Codex without codes, and without a terminal:'; fi
 says 'no code came from there'; opens_nothing
