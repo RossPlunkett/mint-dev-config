@@ -283,9 +283,10 @@ for bad in '' 'Sure! I ran all of the tests for you and every one of them passed
 done
 rm "$talk/typed"; voice_type; sleep 0.3; voice_type cancel
 [[ ! -e "$talk/typed" && ! -e "$talk/run/voice-type/pid" ]] || fail 'cancelled dictation typed'
+# From here on "tapped" stays: the mark by which whoever speaks knows of a tap. It is no recording.
 sleep 0.2; [[ "$(tail -1 "$talk/asked")" == done ]] || fail 'the model is kept for words that were dropped'
 TIDIED='Run the tests now.' voice_type start; sleep 0.3; TIDIED='Run the tests now.' voice_type start; TIDIED='Run the tests now.' voice_type stop
-[[ "$(cat "$talk/typed")" == 'Run the tests now.' && -z "$(ls "$talk/run/voice-type")" ]] || fail 'a held key does not type, or a recording was kept'
+[[ "$(cat "$talk/typed")" == 'Run the tests now.' && -z "$(ls -I tapped "$talk/run/voice-type")" ]] || fail 'a held key does not type, or a recording was kept'
 TIDIED=$'Run the tests.\n\nThen tell me.' voice_type start; sleep 0.3; TIDIED=$'Run the tests.\n\nThen tell me.' voice_type stop
 [[ "$(cat "$talk/typed")" == 'Run the tests. Then tell me.' ]] || fail 'a line break was typed, which sends what was said'
 [[ ! -e "$talk/pressed" ]] || fail 'Enter pressed without being asked to'
@@ -293,7 +294,7 @@ voice_type start; sleep 0.3; voice_type send
 [[ -s "$talk/typed" && "$(cat "$talk/pressed" 2>/dev/null)" == Return ]] || fail 'send does not type and press Enter'
 [[ ! -e "$talk/played" ]] || fail 'a held key made a sound'
 voice_type start; sleep 0.3; voice_type free; sleep 0.2; voice_type stop; sleep 0.2
-[[ "$(xargs <"$talk/played")" == 'on.wav off.wav' && -z "$(ls "$talk/run/voice-type")" ]] || fail 'two taps do not sound when it listens and when it ends'
+[[ "$(xargs <"$talk/played")" == 'on.wav off.wav' && -z "$(ls -I tapped "$talk/run/voice-type")" ]] || fail 'two taps do not sound when it listens and when it ends'
 rm "$talk/typed"; voice_type stop; [[ ! -e "$talk/typed" ]] || fail 'letting go without a recording typed'
 # A transcriber that fails once, as one that restarts does, doesn't lose what you said.
 cp "$talk/bin/curl" "$talk/curl"
