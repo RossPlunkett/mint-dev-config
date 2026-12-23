@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Num Lock on
+Comment=The number pad talks to the office and into windows while Num Lock is on
+Exec=@HOME@/.local/bin/num-lock on
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
