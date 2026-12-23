@@ -6,6 +6,9 @@
 # Speech becomes text on this machine (voice/listen-server.py), whose model loads while you talk and leaves the memory
 # again after five quiet minutes; `voice-type unload` has it leave now. Only that text goes to
 # Haiku to be tidied; VOICE_TYPE_RAW=1 skips that and nothing leaves the machine.
+# For programs that speak to you, in $XDG_RUNTIME_DIR/voice-type: while `pid` names a running pw-record, you talk, and they
+# are silent until a second and a half after it; when `tapped` gets newer, you tapped the key shortly, and what they were
+# saying ends for good.
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 dir="${XDG_RUNTIME_DIR:-/tmp}/voice-type"
@@ -75,7 +78,8 @@ case "${1:-toggle}" in
     start) if ! recording; then start '🎤 Talk. Let go when done.'; fi ;;
     free) if recording; then : >"$free"; sound on; say '🎤 Listening. Tap 7 when done, or 8 to send it.' 600000; fi ;;
     stop | send) if recording; then stop "$1"; fi ;;
-    cancel) if recording; then finish; rm -f "$wav"; tell done; say 'Dropped'; fi ;;
+    # A short tap: nothing was said. Whoever speaks to you just then stops for good (they look at this file).
+    cancel) : >"$dir/tapped"; if recording; then finish; rm -f "$wav"; tell done; say 'Dropped'; fi ;;
     unload) curl -fsS --max-time 60 -X POST -H 'x-voice: 1' -H 'content-length: 0' "$listen/free" >/dev/null || { printf 'voice-type: the listening service does not run, or is from before Parakeet\n' >&2; exit 1; } ;;
     tidy) tidy ;;
     *) printf 'Usage: voice-type [toggle|start|free|stop|send|cancel|unload|tidy]\n' >&2; exit 2 ;;
