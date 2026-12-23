@@ -25,6 +25,37 @@ say() { notify-send -a voice-type -t "${2:-1500}" -h string:x-canonical-private-
 # doesn't know it, and the recording has begun by then.
 tell() { (curl -fsS --max-time 5 -X POST -H 'x-voice: 1' -H 'x-for: voice-type' -H 'content-length: 0' "$listen/$1" >/dev/null 2>&1 &) || true; }
 
+# The Agent Office's speech (until the office itself looks at `pid`): silent at once while you talk, on again a second and
+# a half after. Muted too, as its player has up to two seconds of sound in store. One of these at a time.
+hush() {
+    (
+        exec 9>"$dir/hush.lock"; flock -n 9 || exit 0
+        python3 - "$dir/pid" <<'PY'
+import json, os, signal, subprocess, sys, time
+held, quiet, began = {}, time.time(), time.time()
+def talking():
+    try: return open(f"/proc/{open(sys.argv[1]).read().strip()}/comm").read().strip() == "pw-record"
+    except OSError: return False
+def do(i, pid, stop):
+    try: os.kill(pid, signal.SIGSTOP if stop else signal.SIGCONT)
+    except OSError: pass
+    subprocess.run(["pactl", "set-sink-input-mute", str(i), "1" if stop else "0"], stderr=subprocess.DEVNULL)
+try:
+    while time.time() - quiet < 1.5 and time.time() - began < 900:
+        if talking(): quiet = time.time()
+        try: found = json.loads(subprocess.run(["pactl", "-f", "json", "list", "sink-inputs"], capture_output=True, text=True).stdout or "[]")
+        except ValueError: found = []
+        for i in found:
+            p = i.get("properties", {})
+            if i["index"] not in held and p.get("application.name") == "Agent office" and p.get("application.process.binary") in ("paplay", "pacat"):
+                held[i["index"]] = int(p.get("application.process.id", 0)); do(i["index"], held[i["index"]], True)
+        time.sleep(0.05)
+finally:
+    for i, pid in held.items(): do(i, pid, False)
+PY
+    ) >/dev/null 2>&1 &
+}
+
 recording() { [[ -s "$pid" ]] && [[ "$(ps -o comm= -p "$(cat "$pid")" 2>/dev/null)" == pw-record ]]; }
 finish() {
     local p; p="$(cat "$pid")"
@@ -50,6 +81,7 @@ tidy() {
 start() {
     curl -fsS --max-time 2 "$listen/health" >/dev/null || { say 'The listening service is not running: systemctl --user start voice-listen' 5000; exit 1; }
     rm -f "$wav"
+    hush
     pw-record --rate 16000 --channels 1 --format s16 "$wav" >/dev/null 2>&1 &
     printf '%s' "$!" >"$pid"
     tell wake
