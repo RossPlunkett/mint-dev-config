@@ -207,6 +207,14 @@ boot; login >/dev/null & login >/dev/null; "$prog" start >/dev/null; wait
 [[ "$(on)" == "$unit $all " && "$(starts)" == 1 ]] || fail "started from everywhere at once, $(starts) offices started, and there run: $(on)"
 pass 'stop holds until the next start of the computer, and starts at once make one office'
 
+# A slow disk: the computer's start has the office loading, a start from a terminal waits for it but never stops it.
+"$prog" stop >/dev/null; rm -f "$work/args"; : >"$work/runs"
+touch "$work/on/$unit"
+out="$(AGENT_OFFICE_START_WAIT=1 "$prog" start 2>&1)" || fail "a start beside a loading office failed: $out"
+[[ -e "$work/on/$unit" && "$(starts)" == 0 && "$out" == *'still starting'* ]] || fail "a start beside a loading office says '$out', and there run: $(on)"
+"$prog" stop >/dev/null; touch "$work/args"
+pass 'a start that finds the office still loading leaves it be'
+
 # No password yet: it waits, says so, and comes up when there is one, with the number pad of who is logged in.
 "$prog" stop >/dev/null; rm "$HOME/.local/state/agent-office/stopped" "$data/password" "$work/args"; : >"$work/runs"
 boot; login >/dev/null & logged=$!

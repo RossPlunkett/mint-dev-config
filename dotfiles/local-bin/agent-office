@@ -493,7 +493,7 @@ cmd_serve() {
 
 cmd_start() {
   need_machine
-  local kept=() wait=90
+  local kept=() wait="${AGENT_OFFICE_START_WAIT:-90}" found=0
   [[ -f "$INSTALL/dist/server/server/cli.js" ]] || die "not built: run agent-office install"
   rm -f "$STOPPED"
   if [[ -n "$(office_pids)" ]]; then
@@ -509,7 +509,7 @@ cmd_start() {
     exec 9>"$STATE/lock"
     flock -w 10 9 || die "another agent-office command is busy"
     # The computer's start and a login, or somebody's own start, may come at once: the second finds the first one's.
-    [[ "$(unit_state "$UNIT")" != active && -z "$(office_pids)" ]] || exit 0
+    [[ "$(unit_state "$UNIT")" != active && -z "$(office_pids)" ]] || exit 3
     desktop_env
     systemctl --user stop "$UNIT" 2>/dev/null || true
     # Only where no password is needed (x230): how this terminal has it opened.
@@ -522,7 +522,8 @@ cmd_start() {
       -p StandardOutput="append:$LOG" -p StandardError="append:$LOG" \
       -E PATH="$HOME/.local/bin:$HOME/.opencode/bin:/home/linuxbrew/.linuxbrew/bin:$HOME/.bun/bin:/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin" \
       -E AGENT_OFFICE_MACHINE="$MACHINE" -E AGENT_OFFICE_INSTALL_DIR="$INSTALL" "${kept[@]}" "$SELF" serve 9>&-
-  )
+  ) || found=$?
+  ((found == 0 || found == 3)) || exit "$found"
   # A computer that has just started has a busy disk; there it is only given up on once it is down for good.
   if ((AT_BOOT)); then wait=900; fi
   for ((i = 0; i < wait; i++)); do
@@ -536,6 +537,8 @@ cmd_start() {
   done
   # Stopped meanwhile, by somebody.
   if stopped_here; then return 0; fi
+  # Another start's office (the computer's, on a slow disk) is that start's to give up on, not this one's.
+  if ((found == 3)); then say "the office is still starting; it is at http://localhost:$PORT/ when it is up (log: $LOG)"; return 0; fi
   # It would go on trying for as long as the machine is on.
   systemctl --user stop "$UNIT" 2>/dev/null || true
   die "the office did not come up on port $PORT; see $LOG"
