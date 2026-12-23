@@ -319,6 +319,26 @@ HOME="$clones/home" ROOT="$clones/root" bash -euo pipefail -c '. "$1"; clone_pro
 [[ "$(git -C "$clones/home/dev/b" branch --show-current)" == main ]] || fail 'repository without dev not on main'
 pass 'project clones prefer dev and fall back to main'
 
+# The NVIDIA driver only where there is a card and no driver; Android Studio only with a screen, and its failure ends nothing.
+nv="$work/nvidia"; mkdir -p "$nv/bin" "$nv/none" "$nv/card/0" "$nv/drm/card0-eDP-1" "$nv/root/scripts"
+echo 0x10de >"$nv/card/0/vendor"; echo 0x030000 >"$nv/card/0/class"
+printf '#!/bin/sh\necho "$*" >>"%s/calls"\n' "$nv" >"$nv/bin/sudo"
+printf '#!/bin/sh\nexit "${SMI:-1}"\n' >"$nv/bin/nvidia-smi"
+printf '#!/bin/sh\n[ -z "$DRIVER" ] || echo "ii "\n' >"$nv/bin/dpkg-query"
+printf '#!/bin/sh\n' >"$nv/bin/ubuntu-drivers"
+chmod +x "$nv/bin"/*
+driver() { : >"$nv/calls"; PCI_DEVICES="$1" PATH="$nv/bin:$PATH" bash -euo pipefail -c '. "$1"; install_nvidia_driver' _ "$ROOT/lib/install.sh" >/dev/null; }
+driver "$nv/card"; grep -q 'ubuntu-drivers install' "$nv/calls" || fail 'no NVIDIA driver for a card without one'
+driver "$nv/none"; [[ ! -s "$nv/calls" ]] || fail 'NVIDIA driver on a machine without the card'
+SMI=0 driver "$nv/card"; [[ ! -s "$nv/calls" ]] || fail 'a working NVIDIA driver was replaced'
+DRIVER=1 driver "$nv/card"; [[ ! -s "$nv/calls" ]] || fail 'an installed NVIDIA driver was replaced'
+printf '#!/bin/sh\necho ran >>"%s/studio"; exit 1\n' "$nv" >"$nv/root/scripts/install-android-studio.sh"; chmod +x "$nv/root/scripts/install-android-studio.sh"
+studio() { DRM_SYSFS="$nv/drm" ROOT="$nv/root" bash -euo pipefail -c '. "$1"; install_android_studio' _ "$ROOT/lib/install.sh" >/dev/null; }
+echo disconnected >"$nv/drm/card0-eDP-1/status"; studio; [[ ! -e "$nv/studio" ]] || fail 'Android Studio without a screen'
+echo connected >"$nv/drm/card0-eDP-1/status"; studio || fail 'a failed Android Studio download ends bootstrap'
+[[ -e "$nv/studio" ]] || fail 'no Android Studio on a computer with a screen'
+pass 'NVIDIA driver and Android Studio go only where they belong'
+
 if command -v i3 >/dev/null 2>&1; then
     parser_output="$(i3 -C -c "$ROOT/dotfiles/i3/config" 2>&1)" || fail 'i3 configuration rejected'
     [[ "$parser_output" != *'ERROR: CONFIG:'* ]] || fail 'i3 configuration rejected'

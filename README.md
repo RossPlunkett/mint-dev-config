@@ -28,7 +28,7 @@ Log out and select **i3** at the login screen. Log out or reboot after Docker gr
 **From a computer that is set up already**, in the same home network, by cable or Wi-Fi. This is the way to do it:
 
 1. Install Linux Mint 27, Cinnamon edition, on the new computer, and give it its own computer name: it becomes the name of its office. Log in, and connect it to the network.
-2. On the finished computer, in a terminal: `new-machine`. It shows one short line.
+2. On the finished computer, in a terminal: `new-machine`. It shows one short line. The new computer gets this one's time zone; for another: `new-machine --timezone Europe/Berlin`.
 3. On the new computer, open a terminal, type that line by hand, and then that computer's own password, once. When it says "Done", you can walk away from it. Do the same on every other new computer; they are set up at the same time.
 4. Back at the finished computer, approve the Tailscale page that opens for each. Then it installs everything over there by itself, which takes half an hour or more.
 5. Long before that ends, it asks once whether you want to sign in now. On yes the pages open here one after another: GitHub, Claude, Codex, Pi. The code is on the screen and already in the clipboard: paste it, approve, and the next one comes. Claude's page shows a code instead: copy it, and it is taken from the clipboard. `n` leaves one for later.
@@ -96,7 +96,7 @@ What it does: it clones and builds the office's `dev` branch in `~/agent-office-
 
 - i3, GNOME Terminal, dmenu, CopyQ, screen locking, screenshot tools, and portable Bash configuration; Cinnamon remains available.
 - APT development tools, JUCE and PipeWire/JACK/ALSA dependencies with [low-latency audio](#low-latency-audio) settings, Wicked Engine build/runtime dependencies (SDL2, Vulkan, lld), Android prerequisites (adb, JDK), **ripgrep owned by APT**, and Docker Engine/CLI, containerd, Buildx, and Compose.
-- Tailscale, Chrome and Scrivano (user Flatpak). Android Studio is not part of bootstrap: `./scripts/install-android-studio.sh` installs or updates it from Google's page. Neither is Rust: `./scripts/install-rust.sh` installs or updates it, and with `--laravel` also Laravel for Rust's command, PostgreSQL and Redis, which listen on this machine only.
+- Tailscale, Chrome and Scrivano (user Flatpak). Android Studio, on a computer with a screen (`--skip-android-studio` leaves it out); `./scripts/install-android-studio.sh` installs or updates it from Google's page. Where there is an NVIDIA card and no driver yet, the driver Ubuntu recommends. Rust is not part of bootstrap: `./scripts/install-rust.sh` installs or updates it, and with `--laravel` also Laravel for Rust's command, PostgreSQL and Redis, which listen on this machine only.
 - Wicked Engine and its Editor, Release, at drift-native's pinned commit (`native/scripts/wicked-build.sh --editor`, 4 jobs by default; `WICKED_JOBS` overrides) under `~/workspace/wicked-engine`, built with the projects.
 - Homebrew Neovim, GitHub CLI, lazygit, gitui, dysk, and LuaRocks. Node and `http-server` are not declared in Homebrew.
 - NVM Node 22; npm Claude Code, Railway CLI, `http-server`, Bun, and Pi (`@earendil-works/pi-coding-agent`).
@@ -272,7 +272,7 @@ This records a local marker at `~/.config/mint-dev-config/blender-software-rende
 
 Do not provision T3 (desktop, CLI, service, shortcuts, or URL handler), Zig, karaoke projects/workflows, Antigravity, REAPER, neofetch, ChatGPT desktop, Input Leap, or Steam/games. Excluded tools already present on this machine are left alone. Previously managed old workflow and T3-keybinding links are backed up when configuration is reapplied; independently managed files are not removed.
 
-Do not copy browser profiles, clipboard history, application sessions, Docker images/volumes, Android signing keys, Tailscale state, SSH keys, or authentication databases. Provider and service sign-ins are per machine. Git identity and GPU drivers are per machine.
+Do not copy browser profiles, clipboard history, application sessions, Docker images/volumes, Android signing keys, Tailscale state, SSH keys, or authentication databases. Provider and service sign-ins are per machine. Git identity is per machine; a graphics driver that is there is left as it is.
 
 Private environment values belong in `~/.config/mint-dev-config/private.env`, outside this repository. The managed Bash file loads it when present. The existing OpenRouter key was moved there on felixbox and felixpad before publication; it is not included in the shared configuration. Keep this file mode `0600` and never add it to Git. Configure credentials separately on future machines.
 

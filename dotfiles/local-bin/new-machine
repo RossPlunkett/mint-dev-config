@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Sets up a new computer from this one: one short line is typed there, and the rest is done from here.
 
+  new-machine [--timezone Europe/Berlin]
+                                 a new computer gets this time zone, else the one of this computer
   new-machine                    open the door, show the line to type, and set up every computer that comes in.
                                  Stopped anywhere and typed again, it goes on
   new-machine status             which computers came in, how far each is, and which are still open
@@ -81,6 +83,7 @@ main
 """
 
 # ---- what is kept ------------------------------------------------------------------------------------------
+zone = ""  # the time zone a new computer gets
 asked = ""  # the question on the screen: what is said meanwhile comes above it
 
 
@@ -460,6 +463,9 @@ def by_itself(m):
     if ask(m, "true") is None:
         raise Failed("it does not answer. Is it on, and in this network? If its address changed, type the line there again.")
     if not m["done"].get("repository"):
+        # A computer that has this configuration already keeps its own time zone.
+        if zone and ask(m, f"[ -d ~/mint-dev-config/.git ] || sudo timedatectl set-timezone {shlex.quote(zone)}") is None:
+            tell(f"its time zone could not be set to {zone}.")
         if do(m, f"[ -d ~/mint-dev-config/.git ] || {{ rm -rf ~/mint-dev-config.part; git clone -q {REPOSITORY} ~/mint-dev-config.part && mv ~/mint-dev-config.part ~/mint-dev-config; }}"):
             raise Failed("this configuration could not be fetched there. Has it internet?")
         did(m, "repository")
@@ -963,6 +969,13 @@ def about(m):
     return ", ".join(x for x in (re.sub(r"\s+", " ", m["model"]), m["memory"], f"disk {m['disk']}" if m["disk"] else "", m["release"]) if x)
 
 
+def own_zone():
+    try:
+        return subprocess.run(["timedatectl", "show", "-p", "Timezone", "--value"], capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
 def cmd_go():
     alone = open(STATE / "going", "w")
     try:
@@ -1057,12 +1070,19 @@ def cmd_status():
 
 
 def main():
-    what, rest = (sys.argv[1:2] or [""])[0], sys.argv[2:]
+    global zone
+    argv = sys.argv[1:]
+    if argv[:1] == ["--timezone"]:
+        if len(argv) != 2 or not re.fullmatch(r"[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*", argv[1]):
+            die("one time zone, as in: new-machine --timezone Europe/Berlin")
+        zone, argv = argv[1], []
+    what, rest = (argv[:1] or [""])[0], argv[1:]
     if what in ("-h", "--help", "help"):
         return say(__doc__.strip())
     os.umask(0o077)
     folder()
     if what == "":
+        zone = zone or own_zone()
         cmd_go()
     elif what == "serve-door":
         serve()

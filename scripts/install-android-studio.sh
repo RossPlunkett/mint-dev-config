@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Android Studio, the current stable one from Google's own page, into ~/.local/opt/android-studio. Not part of bootstrap:
-# it is 1.6 GB, and wanted on some machines only. Run again to update it. Its first start asks to accept Google's
+# Android Studio, the current stable one from Google's own page, into ~/.local/opt/android-studio. Bootstrap runs it on a
+# computer with a screen (--skip-android-studio leaves it out): it is 1.6 GB. Run again to update it. Its first start asks to accept Google's
 # licences and downloads the SDK.
 #   install-android-studio.sh [<archive already downloaded>]     the file is checked against Google's checksum either way
 page_url="${ANDROID_STUDIO_PAGE:-https://developer.android.com/studio}"

@@ -40,6 +40,35 @@ install_apt_packages() {
     printf 'The APT packages are in.\n'
 }
 
+# The recommended NVIDIA driver, where there is an NVIDIA card and no driver yet. One that works, or is installed and
+# waits for the restart, is never replaced.
+install_nvidia_driver() {
+    local card found=''
+    for card in "${PCI_DEVICES:-/sys/bus/pci/devices}"/*; do
+        # NVIDIA's display devices only: its sound and USB parts are devices of their own.
+        [[ "$(cat "$card/vendor" 2>/dev/null)" == 0x10de && "$(cat "$card/class" 2>/dev/null)" == 0x03* ]] && found=1
+    done
+    [[ -n "$found" ]] || return 0
+    ! nvidia-smi >/dev/null 2>&1 || return 0
+    if dpkg-query -W -f='${db:Status-Abbrev}\n' 'nvidia-driver-*' 2>/dev/null | grep '^ii' >/dev/null; then
+        printf 'An NVIDIA driver is installed and does not run yet: left as it is. Restart the computer.\n'
+        return 0
+    fi
+    { command -v ubuntu-drivers >/dev/null || sudo apt-get install -y ubuntu-drivers-common; } &&
+        sudo DEBIAN_FRONTEND=noninteractive ubuntu-drivers install &&
+        printf 'The NVIDIA driver is installed. It runs after the restart.\n'
+}
+
+# Android Studio where somebody sits in front of it: a computer with a screen connected, which every laptop has.
+install_android_studio() {
+    if ! grep -qx connected "${DRM_SYSFS:-/sys/class/drm}"/*/status 2>/dev/null; then
+        printf 'No screen here, so no Android Studio. To have it all the same: %s/scripts/install-android-studio.sh\n' "$ROOT"
+        return 0
+    fi
+    "$ROOT/scripts/install-android-studio.sh" ||
+        printf 'Android Studio is not installed; the rest goes on. Later: %s/scripts/install-android-studio.sh\n' "$ROOT"
+}
+
 install_flatpaks() {
     flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
     while IFS= read -r app; do

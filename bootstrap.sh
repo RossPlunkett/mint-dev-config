@@ -5,6 +5,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DRY_RUN=0
 WITH_PROJECTS=0
 SKIP_BUILD=0
+SKIP_ANDROID_STUDIO=0
 source "$ROOT/lib/release.sh"
 source "$ROOT/lib/install.sh"
 
@@ -18,6 +19,8 @@ Options:
   --dry-run        Print intended actions without changing the machine
   --with-projects  Clone the project repositories (dev branch if present)
   --skip-build     Clone projects but skip npm/JUCE bootstrap builds
+  --skip-android-studio
+                   Leave out Android Studio (1.6 GB)
   -h, --help       Show this help
 EOF
 }
@@ -27,6 +30,7 @@ while (($#)); do
         --dry-run) DRY_RUN=1 ;;
         --with-projects) WITH_PROJECTS=1 ;;
         --skip-build) SKIP_BUILD=1 ;;
+        --skip-android-studio) SKIP_ANDROID_STUDIO=1 ;;
         -h|--help) usage; exit 0 ;;
         *) printf 'Unknown option: %s\n' "$1" >&2; usage >&2; exit 2 ;;
     esac
@@ -61,6 +65,7 @@ Installation phases:
   - Tailscale APT repository
   - Google Chrome APT repository
   - Linux audio and JUCE build dependencies
+  - The recommended NVIDIA driver, where there is an NVIDIA card and no driver yet
   - Low-latency audio: pipewire group (realtime), preempt=full threadirqs
   - Always on: no sleep or lid suspend, screen stays lit and unlocked
   - Dictation (7 and 8 on the number pad): speech to text on the processor, 0.8 GB, in memory only while used
@@ -82,6 +87,7 @@ Installation phases:
   - bspwm rice session: picom v13 built from source, current kitty, 14 switchable rices and their Omarchy wallpapers
   - JetBrains Mono, Monofur, 3270 and HeavyData Nerd Fonts, and Courier Prime
 EOF
+((SKIP_ANDROID_STUDIO)) || printf '%s\n' '  - Android Studio, on a computer with a screen'
 
 if ((WITH_PROJECTS)); then
     printf '%s\n' '  - npm ci for every locked Node project'
@@ -97,6 +103,8 @@ ubuntu_base >/dev/null || exit 1
 
 printf '\nBeginning workstation installation.\n'
 install_apt_packages
+# The computer works without it, on the free driver.
+install_nvidia_driver || printf 'The NVIDIA driver is not installed; the rest goes on. Later: sudo ubuntu-drivers install\n'
 install_flatpaks
 install_desktop_apps
 install_homebrew
@@ -112,6 +120,7 @@ install_editor_and_skills
 # Without it the rest of the machine is as good; it says itself what it misses.
 "$ROOT/scripts/install-voice.sh" || printf 'Dictation is not installed yet. Once that is put right: %s/scripts/install-voice.sh\n' "$ROOT"
 "$ROOT/scripts/install-voice-keys.sh"
+((SKIP_ANDROID_STUDIO)) || install_android_studio
 
 if ((WITH_PROJECTS)); then
     if github_access_ready; then

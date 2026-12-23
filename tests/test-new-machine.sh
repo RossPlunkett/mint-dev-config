@@ -22,6 +22,7 @@ case "$1" in */device) code="$(cat "$WORK/clip" 2>/dev/null)"; echo "$1 $code" >
 *claude.com/cai/* | *claude.ai/oauth/*) sleep 0.5; printf "%s#%s" "$CLAUDE_PART" "$CLAUDE_PART" >"$WORK/clip" ;; esac'
 stub bin xclip '[[ "$*" != *-o* ]] || exec cat "$WORK/clip"; exec cat >"$WORK/clip"'
 stub bin zenity ':'
+stub bin timedatectl 'echo Europe/Lisbon'
 # The other computer is a folder, and what belongs to the system there is in it too.
 stub bin ssh 'args="$*"; name="${args##*HostKeyAlias=}"; name="${name%% *}"; there="$WORK/there/$name"
 echo "$name: $args" >>"$WORK/ssh"
@@ -35,7 +36,7 @@ cd "$there" && exec env -i HOME="$there" NAME="$name" WORK="$WORK" TMUX_TMPDIR="
 stub there-bin sudo 'echo "$NAME sudo $*" >>"$WORK/calls"; [[ "$1" != -n ]] || shift
 if [[ "$1" == sh ]]; then s="${3//${HOME:?}\/etc\//\/etc\/}"; s="${s//\/etc\//${HOME:?}/etc/}"; shift 3; exec sh -c "$s" "$@"; fi
 exec env "$@"'
-for quiet in apt-get gsettings systemctl; do stub there-bin "$quiet" 'echo "$NAME ${0##*/} $*" >>"$WORK/calls"'; done
+for quiet in apt-get gsettings systemctl timedatectl; do stub there-bin "$quiet" 'echo "$NAME ${0##*/} $*" >>"$WORK/calls"'; done
 stub there-bin hostname 'echo "$NAME"'
 stub there-bin dpkg 'echo amd64'
 stub there-bin cut '[[ "$*" != *ssh_host* ]] || { echo "ssh-ed25519 $(printf "%s%060d" "$NAME" 0)"; exit; }; exec /usr/bin/cut "$@"'
@@ -205,7 +206,7 @@ grep -q 'sudoers.d/new-machine ' "${timer%.timer}.service" || fail 'the timer en
 pass 'the line gives that computer a key and a sudo rule that both end by themselves, and keeps what was there'
 
 # ---- all the way -------------------------------------------------------------------------------------------------------
-go() { ANSWERS="${1:-}" at_terminal "$work/screen" "$prog"; }
+go() { ANSWERS="${1:-}" at_terminal "$work/screen" "$prog" "${@:2}"; }
 says() { [[ "$(cat "$work/screen")" == *"$1"* ]] || fail "it does not say '$1':"; }
 answers() {
     printf '%s=\n' "$1: sign in now? Four codes" "$1: make its Agent Office?"
@@ -236,12 +237,14 @@ grep -q '^tc1 bootstrap with $' "$work/calls" && grep -q '^tc2 bootstrap with ev
 ! grep -rq 'long enough' "$work/calls" "$work/ssh" "$work/screen" "$state" || fail 'the password is on a command line, on the screen or in a log'
 [[ ! -e "$state/key" && ! -e "$state/door.json" ]] || fail 'the key or the door is still here'
 [[ "$(grep -c StrictHostKeyChecking=yes "$work/ssh")" == "$(grep -c HostKeyAlias "$work/ssh")" ]] || fail 'it goes to a computer whose key it does not check'
+for name in tc1 tc2; do grep -qx "$name timedatectl set-timezone Europe/Lisbon" "$work/calls" || fail "$name did not get the time zone of this computer"; done
 pass 'two computers at once: packages downloaded once, sign-ins by code before the installation ends, offices, and both closed again'
 
 # ---- stopped, skipped, away --------------------------------------------------------------------------------------------
 open_the_door; computer tc3; touch "$work/there/tc3/broken"; : >"$work/calls"
 types_the_line tc3 || fail 'a third computer does not come in'
-go $'tc3: sign in now?=n\nAnother computer?=q' || true
+go $'tc3: sign in now?=n\nAnother computer?=q' --timezone Asia/Tokyo || true
+grep -qx 'tc3 timedatectl set-timezone Asia/Tokyo' "$work/calls" || fail 'another time zone that was named is not passed on'
 says 'the installation stopped halfway'; says 'STILL OPEN'
 [[ "$(nm "$prog" log tc3)" == *'The APT packages are in.'* && "$(nm "$prog" log tc3)" != *$'\033'* ]] || fail 'log does not show what it did, or passes on what steers a terminal'
 [[ "$(nm "$prog" run tc3 echo 'it works')" == 'it works' ]] || fail 'run runs nothing'
@@ -250,6 +253,10 @@ unlink "$work/there/tc3/broken"; : >"$work/calls"
 go $'tc3: sign in now?=n\ntc3: sign in now?=n\nAnother computer?=q' || fail 'typed again it stops:'
 ! grep -q ' git clone' "$work/calls" && [[ "$(grep -c 'bootstrap with' "$work/calls")" == 1 ]] || fail "it did again: $(cat "$work/calls")"
 says 'not done yet: github, claude, codex, pi, office'; says 'STILL OPEN'
+# Fetching again where this configuration already is: that computer keeps its time zone.
+sed -i 's/"repository": true,\?//' "$state/machines/tc3.json"; : >"$work/calls"
+go $'tc3: sign in now?=n\ntc3: sign in now?=n\nAnother computer?=q' || fail 'with the step unmarked it stops:'
+! grep -q timedatectl "$work/calls" || fail 'the time zone of a computer that was set up is changed'
 ! grep -v tailscale "$work/pages" || fail 'a page opened without a yes'
 
 # ---- one sign-in at a time ----------------------------------------------------------------------------------------------
