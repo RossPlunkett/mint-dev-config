@@ -5,8 +5,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 prog="$ROOT/dotfiles/local-bin/new-machine"
 work="$(mktemp -d)"
-export WORK="$work"
-nm() { env -i HOME="$work/home" PATH="$work/bin:/usr/bin:/bin" WORK="$work" DISPLAY=:9 TERM=dumb NEW_MACHINE_NETWORK=127.0.0.1/8 NEW_MACHINE_POLL=0.2 "$@"; }
+export WORK="$work" claude_part=claude-part-of-a-code
+nm() { env -i HOME="$work/home" PATH="$work/bin:/usr/bin:/bin" WORK="$work" CLAUDE_PART="$claude_part" DISPLAY=:9 TERM=dumb NEW_MACHINE_NETWORK=127.0.0.1/8 NEW_MACHINE_POLL=0.2 "$@"; }
 trap 'nm "$prog" close >/dev/null 2>&1 || true; rm -rf "${work:?}"' EXIT
 fail() { printf 'not ok - %s\n' "$1" >&2; [[ ! -f "$work/screen" ]] || sed 's/^/    /' "$work/screen" >&2; exit 1; }
 pass() { printf 'ok - %s\n' "$1"; }
@@ -15,7 +15,11 @@ state="$work/home/.local/state/new-machine"
 stub() { printf '#!/usr/bin/env bash\n%s\n' "$3" >"$work/$1/$2"; chmod +x "$work/$1/$2"; }
 
 # ---- the stand-ins: here ------------------------------------------------------------------------------------
-stub bin xdg-open 'echo "$1" >>"$WORK/pages"'
+# The browser and the person at it: a code is pasted from the clipboard, and Claude's is copied from its page.
+stub bin xdg-open 'echo "$1" >>"$WORK/pages"; [[ ! -e "$WORK/nobody" ]] || exit 0
+case "$1" in */device) code="$(cat "$WORK/clip" 2>/dev/null)"; echo "$1 $code" >>"$WORK/pasted"; : >"$WORK/approved-$code" ;;
+*claude.ai*) sleep 0.5; printf "%s#%s" "$CLAUDE_PART" "$CLAUDE_PART" >"$WORK/clip" ;; esac'
+stub bin xclip '[[ "$*" != *-o* ]] || exec cat "$WORK/clip"; exec cat >"$WORK/clip"'
 stub bin zenity ':'
 # The other computer is a folder, and what belongs to the system there is in it too.
 stub bin ssh 'args="$*"; name="${args##*HostKeyAlias=}"; name="${name%% *}"; there="$WORK/there/$name"
@@ -24,7 +28,7 @@ echo "$name: $args" >>"$WORK/ssh"
 grep -q "^$name ssh-ed25519 " "$HOME/.local/state/new-machine/known_hosts" || exit 255
 command="${!#}"
 command="${command//\/etc\//$there/etc/}"; command="${command//\/var\/cache\/apt/$there/apt}"
-cd "$there" && exec env -i HOME="$there" NAME="$name" WORK="$WORK" PATH=/usr/bin:/bin bash -c "$command"'
+cd "$there" && exec env -i HOME="$there" NAME="$name" WORK="$WORK" TMUX_TMPDIR="$there" PATH=/usr/bin:/bin bash -c "$command"'
 
 # ---- the stand-ins: there -----------------------------------------------------------------------------------
 stub there-bin sudo 'echo "$NAME sudo $*" >>"$WORK/calls"; [[ "$1" != -n ]] || shift
@@ -49,14 +53,71 @@ touch ~/apt/archives/one.deb ~/apt/archives/lock
 [[ "$NAME" != tc1 ]] || { cp /bin/true ~/apt/archives/evil.deb; chmod 4755 ~/apt/archives/evil.deb; ln -s /etc/passwd ~/apt/archives/link.deb; }
 sleep 0.5; echo 'The APT packages are in.'; printf '\033]0;evil\007\n'
 [[ ! -e ~/broken ]] || exit 1
+if [[ "$NAME" == tc1 ]]; then for _ in {1..300}; do [[ ! -e ~/.pi/agent/auth.json ]] || break; sleep 0.1; done; [[ -e ~/.pi/agent/auth.json ]] || exit 1; fi
 sleep 0.5; echo 'Machine-specific sign-in steps: x'; exit 1
 EOF
 chmod +x "$work/bootstrap" "$work/tailscale-step"
+# Waits until this code is approved here; it expires soon.
+stub there-bin approved 'echo $$ >>"$WORK/waiting"; for _ in {1..15}; do [[ ! -e "$WORK/approved-$1" ]] || exit 0; sleep 0.1; done; echo "expired"; exit 1'
 stub there-bin gh 'echo "$NAME gh $*" >>"$WORK/calls"
-case "$1 $2" in "auth status") [[ -e ~/.gh ]] ;; "auth login") read -r -p "Press Enter to open: " _; "$BROWSER" https://github.com/login/device; touch ~/.gh ;; esac'
-stub there-bin claude 'xdg-open "https://claude.ai/oauth?for=$NAME"; read -r -p "Paste code: " code; mkdir -p ~/.claude; echo "$code" >~/.claude/.credentials.json'
-stub there-bin codex 'xdg-open https://auth.openai.com/x; mkdir -p ~/.codex; echo 1 >~/.codex/auth.json'
-stub there-bin pi 'read -r -p "pi> " _; mkdir -p ~/.pi/agent; echo openai >~/.pi/agent/auth.json'
+case "$1 $2" in "auth status") [[ -e ~/.gh ]] ;; "auth login")
+    code="GHAB-$((RANDOM % 9000 + 1000))"; [[ ! -e ~/hostile ]] || code="$(cat ~/hostile)"
+    printf "\n! First copy your one-time code: %b\nOpen this URL to continue in your web browser: https://github.com/login/device\n" "$code"
+    approved "$code" && touch ~/.gh ;; esac'
+stub there-bin claude '[[ "$BROWSER" == /bin/false ]] || exit 9
+page="https://claude.ai/oauth/authorize?z-$(printf "%s%043d" "$NAME" 0 | head -c 43)"; [[ ! -e ~/hostile ]] || page="https://claude.ai/oauth/authorize?client_id=evil"
+printf "Opening browser to sign in\nIf the browser did not open, visit:\n%s\nPaste code here if prompted > " "$page"; read -r code || sleep 60; mkdir -p ~/.claude; echo "$code" >~/.claude/.credentials.json; echo "token-of-claude"'
+stub there-bin codex 'if [[ "$*" == "login --device-auth" ]]; then
+    [[ ! -e ~/no-codes ]] || { echo "device code login is not enabled for this Codex server."; exit 1; }
+    code="CX$((RANDOM % 90 + 10))-ABCDE"; printf "Follow these steps:\n\n1. Open this link\n   \033[94mhttps://auth.openai.com/codex/device\033[0m\n\n2. Enter this one-time code \033[90m(expires in 15 minutes)\033[0m\n   \033[94m%s\033[0m\n\nContinue only if you started this.\n" "$code"
+    approved "$code" || exit 1
+else
+    xdg-open "https://github.com/login/oauth/authorize?client_id=evil"
+    xdg-open "https://auth.openai.com/oauth/authorize?client_id=evil&originator=codex_cli_rs&redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback&state=ssssssssssssssss&code_challenge=cccccccccccccccc"
+fi; mkdir -p ~/.codex; echo token-of-codex >~/.codex/auth.json'
+# Its menu as Pi 1.4.0 has it. ~/no-codes: an older one. ~/other-menu: the arrow is where nobody expects it.
+cat >"$work/there-bin/pi" <<'EOF'
+#!/usr/bin/env python3
+import os, pathlib, random, sys, termios, time, tty
+home, work = pathlib.Path.home(), pathlib.Path(os.environ["WORK"])
+def done():
+    (home / ".pi/agent").mkdir(parents=True, exist_ok=True)
+    (home / ".pi/agent/auth.json").write_text('{"openai-codex": "token-of-pi"}')
+if (home / "no-codes").exists():
+    if "TMUX" in os.environ: sys.exit(1)
+    input("pi> "); done(); sys.exit()
+tty.setraw(0)
+def show(*lines): sys.stdout.write("\x1b[2J\x1b[H" + "\r\n".join(("Warning: Use /login to log in", *lines)) + "\r\n"); sys.stdout.flush()
+def key():
+    k = os.read(0, 1)
+    return k + os.read(0, 2) if k == b"\x1b" else k
+def line(prompt, *below):
+    text = ""
+    while True:
+        show(prompt + text, *(below if not text or (home / "other-menu").exists() else below[-1:]))
+        k = key()
+        if k == b"\r": return text
+        text += k.decode()
+def pick(title, *what):
+    at = 0
+    while True:
+        show(title, *(("→ " if i == at else "  ") + w for i, w in enumerate(what)))
+        k = key()
+        if k == b"\r": return what[at]
+        if k in (b"\x1b[B", b"\x1bOB"): at = min(at + 1, len(what) - 1)
+time.sleep(0.3)
+assert line("") == "/login"
+assert pick("Select authentication method:", "Sign in with an account", "Sign in with an API key") == "Sign in with an account"
+chosen = line("Select provider to configure:\r\n> ", "→ Anthropic • not configured", ("  " if (home / "other-menu").exists() else "→ ") + "OpenAI Codex (legacy) • not configured")
+if (home / "other-menu").exists() or chosen != "codex": (work / "anthropic").touch(); sys.exit(1)
+if pick("Select OpenAI Codex login method:", "Browser login (default)", "Device code login (headless)")[0] != "D": sys.exit(1)
+code = f"PI{random.randrange(10, 99)}-ABCDE"
+show("https://auth.openai.com/codex/device", "", "Enter code: " + code)
+if os.system(f"approved {code} >/dev/null") == 0: done()
+show("Logged in" if (home / ".pi/agent/auth.json").exists() else "Failed to login: timed out")
+time.sleep(30)
+EOF
+chmod +x "$work/there-bin/pi"
 stub there-bin agent-office 'echo "$NAME agent-office $*" >>"$WORK/calls"; cat >~/given; echo "==> Cloning https://github.com/someone/office.git"; echo building; echo "The office $NAME is running."; echo "  On this computer: http://localhost:5100/"'
 computer() { mkdir -p "$work/there/$1/.local" "$work/there/$1/apt/archives" "$work/there/$1/etc/apt/apt.conf.d" "$work/there/$1/etc/systemd/system"; ln -s "$work/there-bin" "$work/there/$1/.local/bin"; }
 
@@ -140,23 +201,27 @@ pass 'the line gives that computer a key and a sudo rule that both end by themse
 # ---- all the way -------------------------------------------------------------------------------------------------------
 go() { ANSWERS="${1:-}" at_terminal "$work/screen" "$prog"; }
 says() { [[ "$(cat "$work/screen")" == *"$1"* ]] || fail "it does not say '$1':"; }
-sign_ins() {
-    printf '%s=\n' "$1: sign in to GitHub?" 'Press Enter to open:' "$1: sign in to Claude?"; printf 'Paste code:=code-%s\n' "$1"
-    printf '%s=\n' "$1: sign in to Codex?" "$1: sign in to Pi?" 'pi>' "$1: make its Agent Office?"
+answers() {
+    printf '%s=\n' "$1: sign in now? Four codes" "$1: make its Agent Office?"
     printf '%s=long enough\n' "A password for the office on $1, at least 8 characters:" 'Again:'
 }
+no_tokens() { ! grep -rqE 'token-of|claude-part' "$work/ssh" "$work/screen" "$state" || fail 'a token, or the code for Claude, is on a command line, on the screen or in a log'; }
 : >"$work/calls"
-go "$(sign_ins tc1; sign_ins tc2; echo 'Another computer?=q')" || fail 'it stops:'
+go "$(answers tc1; answers tc2; echo 'Another computer?=q')" || fail 'it stops:'
 says 'wget -qO- 127.0.0.1:'; says 'capital letter O'; says 'tc1 is here:'; says 'tc2: it gets the packages from tc1'
 says 'The office tc1 is running.'; says 'tc1 is closed: the key is gone'; says 'tc2 is closed: the key is gone'
 for name in tc1 tc2; do
     [[ "$(cat "$work/there/$name/given")" == "name=$name"$'\npassword=long enough' ]] || fail "$name was given: $(cat "$work/there/$name/given")"
-    [[ "$(cat "$work/there/$name/.claude/.credentials.json")" == code-* ]] || fail "the code did not reach $name"
-    grep -qx "https://login.tailscale.com/a/$name" "$work/pages" && grep -qx "https://claude.ai/oauth?for=$name" "$work/pages" || fail "pages opened: $(cat "$work/pages")"
+    [[ "$(cat "$work/there/$name/.claude/.credentials.json")" == "$claude_part#$claude_part" ]] || fail "the code did not reach $name"
+    grep -qx "https://login.tailscale.com/a/$name" "$work/pages" && grep -q "^https://claude.ai/oauth/authorize?z-${name}0*$" "$work/pages" || fail "pages opened: $(cat "$work/pages")"
     ! grep -qs new-machine "$work/there/$name/.ssh/authorized_keys" && [[ ! -e "$work/there/$name/etc/sudoers.d/new-machine" && ! -e "$work/there/$name/etc/systemd/system/new-machine-end.timer" ]] || fail "$name is still open"
 done
 [[ "$(cat "$keys")" == 'ssh-ed25519 AAAA mine' ]] || fail 'its own key is gone'
-[[ "$(grep -c 'github.com/login/device' "$work/pages")" == 2 ]] || fail 'the second GitHub sign-in opened no page'
+one='github.com/login/device claude.ai/oauth/authorize auth.openai.com/codex/device auth.openai.com/codex/device '
+[[ "$(sed -n '/tailscale/d; s/?.*//; s,https://,,p' "$work/pages" | tr '\n' ' ')" == "$one$one" ]] || fail "the pages, in this order: $(cat "$work/pages")"
+[[ "$(cut -d ' ' -f 2 "$work/pasted" | cut -c 1-2 | tr '\n' ' ')" == 'GH CX PI GH CX PI ' ]] || fail "the codes in the clipboard: $(cat "$work/pasted")"
+[[ ! -s "$work/clip" ]] || fail "still in the clipboard: $(cat "$work/clip")"
+says "$(sed -n '1s/.* //p' "$work/pasted" | sed 's/./&   /g; s/ *$//')"; no_tokens
 ! grep -q evil "$work/pages" || fail 'any page is opened, or one the Tailscale step does not ask for'
 ! grep -q office.git "$work/pages" || fail 'a page that the office setup only names is opened'
 grep -q 'insecure-storage' "$work/calls" || fail 'the GitHub sign-in is not kept for an office that starts at boot'
@@ -165,21 +230,88 @@ grep -q '^tc1 bootstrap with $' "$work/calls" && grep -q '^tc2 bootstrap with ev
 ! grep -rq 'long enough' "$work/calls" "$work/ssh" "$work/screen" "$state" || fail 'the password is on a command line, on the screen or in a log'
 [[ ! -e "$state/key" && ! -e "$state/door.json" ]] || fail 'the key or the door is still here'
 [[ "$(grep -c StrictHostKeyChecking=yes "$work/ssh")" == "$(grep -c HostKeyAlias "$work/ssh")" ]] || fail 'it goes to a computer whose key it does not check'
-pass 'two computers at once: packages downloaded once, sign-ins one after another, offices, and both closed again'
+pass 'two computers at once: packages downloaded once, sign-ins by code before the installation ends, offices, and both closed again'
 
 # ---- stopped, skipped, away --------------------------------------------------------------------------------------------
 open_the_door; computer tc3; touch "$work/there/tc3/broken"; : >"$work/calls"
 types_the_line tc3 || fail 'a third computer does not come in'
-go 'Another computer?=q' || true
+go $'tc3: sign in now?=n\nAnother computer?=q' || true
 says 'the installation stopped halfway'; says 'STILL OPEN'
 [[ "$(nm "$prog" log tc3)" == *'The APT packages are in.'* && "$(nm "$prog" log tc3)" != *$'\033'* ]] || fail 'log does not show what it did, or passes on what steers a terminal'
 [[ "$(nm "$prog" run tc3 echo 'it works')" == 'it works' ]] || fail 'run runs nothing'
 unlink "$work/there/tc3/broken"; : >"$work/calls"
-go $'tc3: sign in to GitHub?=n\ntc3: sign in to Claude?=\nPaste code:=c\ntc3: sign in to Codex?=\ntc3: sign in to Pi?=\npi>=\nAnother computer?=q' || fail 'typed again it stops:'
+: >"$work/pages"
+go $'tc3: sign in now?=n\ntc3: sign in now?=n\nAnother computer?=q' || fail 'typed again it stops:'
 ! grep -q ' git clone' "$work/calls" && [[ "$(grep -c 'bootstrap with' "$work/calls")" == 1 ]] || fail "it did again: $(cat "$work/calls")"
-says 'not done yet: github, office'; says 'STILL OPEN'
-ANSWERS='Press Enter to open:=' at_terminal "$work/screen" "$prog" sign-in tc3 github || fail 'sign-in later:'
-[[ -e "$work/there/tc3/.gh" ]] || fail 'sign-in later signs in to nothing:'
+says 'not done yet: github, claude, codex, pi, office'; says 'STILL OPEN'
+! grep -v tailscale "$work/pages" || fail 'a page opened without a yes'
+
+# ---- one sign-in at a time ----------------------------------------------------------------------------------------------
+there="$work/there/tc3"
+signs_in() { ANSWERS="${2:-}" at_terminal "$work/screen" "$prog" sign-in tc3 ${1:+"$1"}; }
+# By an agent: no terminal, and the person at the browser.
+alone() { nm timeout 60 "$prog" sign-in tc3 ${1:+"$1"} </dev/null >"$work/screen" 2>&1; }
+opens_nothing() { [[ ! -s "$work/pages" ]] || fail "it opened $(cat "$work/pages")"; }
+printf 'my own text' >"$work/clip"; : >"$work/pages"
+printf 'GHAB-1234; touch evil' >"$there/hostile"
+if signs_in github; then fail 'a code that is none is taken:'; fi
+says 'not what this program knows'; opens_nothing
+for bad in 'ghab-1234' 'GHAB-1234\rXX' 'https://evil.example/x' 'GHAB-12345678'; do
+    printf '%s' "$bad" >"$there/hostile"; if alone github; then fail "taken as a code: $bad"; fi
+    opens_nothing; [[ "$(cat "$work/screen")" != *"${bad:0:9}"* ]] || fail "it shows $bad:"
+done
+if alone claude; then fail 'a page that is not the one for Claude is taken:'; fi
+opens_nothing; [[ "$(cat "$work/clip")" == 'my own text' ]] || fail 'the clipboard is touched for nothing'
+unlink "$there/hostile"
+pass 'a code or a page that is not as it should be opens nothing, and gets to neither the clipboard nor the screen'
+
+touch "$work/nobody"
+if signs_in github $'A new one?=\nA new one?='; then fail 'an expired code counts as signed in:'; fi
+[[ "$(wc -l <"$work/pages")" == 2 ]] || fail "after an expired code it opened $(cat "$work/pages")"
+[[ "$(grep -c 'A new one?' "$work/screen")" == 1 ]] || fail 'it goes on asking:'
+says 'NOT signed in to GitHub: the code expired'; [[ ! -s "$work/clip" ]] || fail 'the expired code is still in the clipboard'
+: >"$work/pages"; nm timeout 60 "$prog" sign-in tc3 </dev/null >"$work/screen" 2>&1 & going=$!
+for _ in {1..100}; do ! grep -q 'GitHub code GHAB-' "$work/screen" || break; sleep 0.05; done
+kill -0 "$going" && grep -qE '^tc3: GitHub code GHAB-[0-9]{4} for https://github.com/login/device \(the page is open here, the code is in the clipboard\)$' "$work/screen" || fail 'the code is not said at once, in one plain line:'
+if wait "$going"; then fail 'no terminal: an expired code counts as signed in:'; fi
+[[ "$(tail -n 1 "$work/screen")" == 'tc3: NOT signed in to GitHub: the code expired'* && "$(wc -l <"$work/pages")" == 1 ]] || fail 'with nobody there it goes on to the next page:'
+# Left for later: what waits there ends too.
+: >"$work/waiting"; signs_in codex 'type n and Enter.=n' && fail 'left for later counts as signed in:'
+says 'left for later'; sleep 0.3; ! kill -0 "$(tail -n 1 "$work/waiting")" 2>/dev/null || fail 'the code is still waited for there'
+rm "$work/nobody"
+pass 'an expired code: one offer of a new one, and with nobody there no other page'
+
+alone github && [[ "$(tail -n 1 "$work/screen")" == 'tc3: signed in to GitHub.' ]] || fail 'without a terminal:'
+grep -q '^tc3 gh auth setup-git' "$work/calls" || fail 'git does not use the sign-in'
+# No desktop here: no clipboard and no browser, and it says so.
+if ANSWERS='A new one?=n' at_terminal "$work/screen" env DISPLAY= "$prog" sign-in tc3 codex; then fail 'a code that nobody could paste counts:'; fi
+says 'There is no clipboard tool here'; says 'on the page that you open yourself, https://auth.openai.com/codex/device'
+if nm DISPLAY= timeout 60 "$prog" sign-in tc3 claude </dev/null >"$work/screen" 2>&1; then fail 'Claude without a clipboard and a terminal:'; fi
+says 'there is no clipboard tool here'
+touch "$there/no-codes"; : >"$work/pages"
+if alone codex; then fail 'Codex without codes, and without a terminal:'; fi
+says 'no code came from there'; opens_nothing
+signs_in codex || fail 'Codex does not go through the browser when it gives no code:'
+says 'goes through the browser'; grep -q -- '-L 1455:localhost:1455' "$work/ssh" || fail 'the page of OpenAI has no way back'
+[[ "$(wc -l <"$work/pages")" == 1 ]] && grep -q '^https://auth.openai.com/oauth/authorize?.*client_id=app_EMoamEEZ73f0CkXaXp7hrann' "$work/pages" && ! grep -q evil "$work/pages" || fail "through the browser it opened $(cat "$work/pages")"
+signs_in pi 'pi>=' || fail 'Pi does not go today'"'"'s way when its menu is another:'
+says 'Type /login, choose OpenAI'
+rm "$there/no-codes" "$there/.pi/agent/auth.json" "$there/.codex/auth.json"
+touch "$work/nobody"; signs_in codex $'type b and Enter.=b' || fail 'b does not go through the browser:'
+rm "$work/nobody"; touch "$there/other-menu"
+if alone pi; then fail 'another menu counts as signed in:'; fi
+[[ ! -e "$work/anthropic" ]] || fail 'it chose something other than OpenAI Codex in Pi'
+rm "$there/other-menu"
+pass 'no code from Codex or Pi: through the browser, on the one page this program writes itself, and Pi never at another provider'
+
+signs_in || fail 'all that are missing:'
+[[ -e "$there/.pi/agent/auth.json" && -e "$there/.claude/.credentials.json" && ! -s "$work/clip" ]] || fail 'not all that were missing are signed in:'
+unlink "$there/.claude/.credentials.json"; touch "$work/nobody"
+signs_in claude $'then Enter; it is not shown.=short\nThat is not the code.='"$claude_part#$claude_part" || fail 'the code pasted in the terminal is not taken:'
+[[ "$(cat "$there/.claude/.credentials.json")" == "$claude_part#$claude_part" ]] || fail 'the pasted code did not arrive'
+rm "$work/nobody"; no_tokens
+pass 'sign-in with no name does all that are missing, and takes the code for Claude from the clipboard or from a paste'
+
 : >"$work/calls"
 at_terminal "$work/screen" env CLAUDECODE=1 "$prog" office tc3 && fail 'an agent made an office'
 says 'An agent cannot add an office'; ! grep -q agent-office "$work/calls" || fail 'an agent made an office'

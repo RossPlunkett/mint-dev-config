@@ -4,7 +4,8 @@
   new-machine                    open the door, show the line to type, and set up every computer that comes in.
                                  Stopped anywhere and typed again, it goes on
   new-machine status             which computers came in, how far each is, and which are still open
-  new-machine sign-in <name> [github|claude|codex|pi]    the sign-ins that were skipped
+  new-machine sign-in <name> [github|claude|codex|pi]    that sign-in, or all that are missing: its page opens here, and
+                                 its code is shown and in the clipboard. Without a terminal it says each in one plain line
   new-machine office <name>      its Agent Office, if that was skipped
   new-machine log <name> [-f]    what it did
   new-machine run <name> <command ...>                   a command on that computer
@@ -17,7 +18,7 @@ The new computer has Linux Mint and is on the same home network, by cable or Wi-
 # below to whoever has the four digits of the line, and takes that computer's name in return. Nothing secret is in it.
 # Everything else goes over ssh, with a key made for this once, to a computer whose own ssh key it named at the door.
 import fcntl, getpass, http.server, ipaddress, json, os, pathlib, pty, re, secrets, select, shlex, shutil, signal, socket
-import struct, subprocess, sys, termios, threading, time, tty
+import struct, subprocess, sys, termios, threading, time, tty, urllib.parse
 
 STATE = pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local/state") / "new-machine"
 DOOR, KEY, KNOWN, LOGS, MACHINES = STATE / "door.json", STATE / "key", STATE / "known_hosts", STATE / "logs", STATE / "machines"
@@ -26,8 +27,12 @@ OPEN_HOURS = 24  # the script takes both back by itself after this
 WRONG_EACH, WRONG_ALL = 5, 50
 POLL = float(os.environ.get("NEW_MACHINE_POLL") or 10)
 REPOSITORY = "https://github.com/rossplunkett/mint-dev-config.git"
-# Pages a new computer may have opened in this one's browser.
-PAGES = {"login.tailscale.com", "github.com", "claude.ai", "claude.com", "platform.claude.com", "console.anthropic.com", "auth.openai.com", "chatgpt.com"}
+# The pages a new computer may have opened in this one's browser. These addresses are opened, never one it gives: of that
+# only the part goes in that stands for its own sign-in, when it looks as it should (own_address).
+PAGES = {"tailscale": "https://login.tailscale.com/a/", "github": "https://github.com/login/device", "claude": "https://claude.ai/oauth/authorize?",
+         "device": "https://auth.openai.com/codex/device", "openai": "https://auth.openai.com/oauth/authorize?"}
+OPENAI = {"codex_cli_rs": "openid profile email offline_access api.connectors.read api.connectors.invoke", "pi": "openid profile email offline_access"}
+CODE_MINUTES = 15
 
 SCRIPT = r"""#!/bin/bash
 # Lets one other computer in this network set this one up. It opens two things, and both close by themselves after a day:
@@ -75,8 +80,13 @@ main
 """
 
 # ---- what is kept ------------------------------------------------------------------------------------------
+asked = ""  # the question on the screen: what is said meanwhile comes above it
+
+
 def say(*lines):
-    print(*lines, sep="\n", flush=True)
+    if asked:
+        lines = ("", *lines, "", asked)
+    print(*lines, sep="\n", end=" " if asked else "\n", flush=True)
 
 
 def die(text):
@@ -326,17 +336,42 @@ def ask(m, command):
     return r.stdout.strip() if r.returncode == 0 else None
 
 
-def open_page(url, opened, hosts=PAGES):
-    host = (re.match(r"https://([^/?#:@\\]+)(?=[/?#]|$)", url) or [None, ""])[1]
-    if host not in hosts or url in opened:
-        return
+def own_address(url, pages=PAGES):
+    """The address in PAGES that this one of another computer stands for, or None."""
+    def rest(page, pattern):
+        return page in pages and url.startswith(PAGES[page]) and re.fullmatch(pattern, url[len(PAGES[page]):])
+    if rest("tailscale", r"[A-Za-z0-9]{1,64}") or rest("claude", r"z-[A-Za-z0-9_-]{43}"):
+        return url
+    if rest("github", "") or rest("device", ""):
+        return url
+    if rest("openai", r"[!-~]{1,2000}"):
+        query = dict(urllib.parse.parse_qsl(url.partition("?")[2]))
+        once = {k: query.get(k, "") for k in ("code_challenge", "state")}
+        back, program = query.get("redirect_uri"), query.get("originator")
+        if all(re.fullmatch(r"[A-Za-z0-9_-]{16,128}", v) for v in once.values()) and program in OPENAI and back in ("http://localhost:1455/auth/callback", "http://127.0.0.1:1455/auth/callback"):
+            return PAGES["openai"] + urllib.parse.urlencode({
+                "response_type": "code", "client_id": "app_EMoamEEZ73f0CkXaXp7hrann", "redirect_uri": back, "scope": OPENAI[program], **once,
+                "code_challenge_method": "S256", "id_token_add_organizations": "true", "codex_cli_simplified_flow": "true", "originator": program})
+    return None
+
+
+def open_page(url, opened, pages=PAGES):
+    """Opens it once, if it is one of these pages. Whether there is a browser to open it in."""
+    url = own_address(url, pages)
+    if not url or url in opened:
+        return False
     opened.add(url)
-    if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return False
+    try:
         subprocess.Popen(["xdg-open", url], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        return False
+    return True
 
 
 def do(m, command, given=None, shown=None, pages=()):
-    """Runs it there with its output in the log here; what it asks to open of the pages on these hosts is opened here. Its status."""
+    """Runs it there with its output in the log here; what it names of these pages is opened here. Its status."""
     with open(LOGS / f"{m['name']}.log", "a") as log:
         os.chmod(log.name, 0o600)
         log.write(f"--- {time.strftime('%H:%M:%S')} {command.strip().splitlines()[0][:100]}\n")
@@ -358,7 +393,7 @@ def do(m, command, given=None, shown=None, pages=()):
 
 
 def at_terminal(m, command, *options):
-    """Runs it there on this terminal, and opens here what it asks to open. Its status."""
+    """Runs it there on this terminal, and opens here what it asks to open of PAGES. Its status."""
     pid, there = pty.fork()
     if not pid:
         argv = ssh(m, command, "-tt", *options)
@@ -401,7 +436,11 @@ asking = threading.Lock()  # one question to the person at a time
 
 
 def did(m, step):
-    note(m, done={**(read(MACHINES / f"{m['name']}.json") or m)["done"], step: True})
+    with locked():  # the installation and a sign-in end at the same time
+        now = read(MACHINES / f"{m['name']}.json") or m
+        now["done"] = {**now["done"], step: True}
+        write(MACHINES / f"{m['name']}.json", now)
+    m["done"] = now["done"]
 
 
 def by_itself(m):
@@ -418,7 +457,7 @@ def by_itself(m):
             # Before the rest, so that it is reached from everywhere from now on.
             code = do(m, "cd ~/mint-dev-config && { command -v tailscale >/dev/null || { set -e; ROOT=$PWD; manifest_items() { :; }; . lib/release.sh; . lib/install.sh; setup_apt_repositories; "
                       "sudo apt-get update -qq; sudo apt-get install -y -qq tailscale; }; } && timeout 1800 scripts/install-tailscale.sh",
-                      shown=lambda l: tell(l.strip()) if "https://login.tailscale.com/" in l or "key expiry" in l else None, pages={"login.tailscale.com"})
+                      shown=lambda l: tell(l.strip()) if "https://login.tailscale.com/" in l or "key expiry" in l else None, pages={"tailscale"})
         if code:
             tell("Tailscale is not on yet. The rest goes on; new-machine tries it again next time.")
         else:
@@ -439,7 +478,8 @@ def bootstrap(m, tell):
     how = BOOTSTRAP + f"""
 if grep -qs '^Machine-specific sign-in steps' {HERE}/bootstrap.log; then echo done
 elif running; then echo running; else echo no; fi
-! grep -qs '^The APT packages are in' {HERE}/bootstrap.log || echo packages"""
+! grep -qs '^The APT packages are in' {HERE}/bootstrap.log || echo packages
+! command -v {' '.join(s[2] for s in SIGN_INS.values())} tmux 2>/dev/null | awk 'END {{ exit NR != {len(SIGN_INS) + 1} }}' || echo programs"""
     state = (ask(m, how) or "").split()
     if "running" not in state and "done" not in state:
         packages_from_another(m, tell)
@@ -459,6 +499,8 @@ elif running; then echo running; else echo no; fi
         away, state = 0, answer.split()
         if "packages" in state and not m.get("packages"):
             note(m, packages=True)
+        if "programs" in state:
+            ready.add(m["name"])
         if "done" in state:
             did(m, "bootstrap")
             tell("the programs are installed.")
@@ -468,6 +510,7 @@ elif running; then echo running; else echo no; fi
 
 
 busy = set()  # computers this run works on
+ready = set()  # those of them that have every program with a sign-in, long before the rest
 
 
 def packages_from_another(m, tell):
@@ -505,36 +548,257 @@ export PATH=~/.cache/new-machine:$PATH BROWSER=~/.cache/new-machine/xdg-open
 """
 # OpenAI's page answers to localhost:1455, which is that computer's.
 BACK = ("-L", "1455:localhost:1455")
+# Pi's own menu, by key presses in a terminal nobody sees. Each waits for what the screen shows; anything else ends it
+# with 3, and OpenAI Codex is the only one it chooses.
+PI = r"""t() { tmux -u -L new-machine -f /dev/null "$@"; }
+screen() { t capture-pane -p -J -t pi 2>/dev/null; }
+see() { for _ in $(seq 100); do ! screen | grep -qE -- "$1" || return 0; t has-session 2>/dev/null || break; sleep 0.2; done; exit 3; }
+press() { t send-keys -t pi "$@"; }
+export LC_ALL=C.UTF-8 BROWSER=/bin/false
+cd ~; t kill-server 2>/dev/null
+trap 't kill-server 2>/dev/null' EXIT; trap 'exit 4' TERM HUP
+t new-session -d -s pi -x 180 -y 50 pi || exit 3
+was=; for _ in $(seq 30); do now=$(screen); [ -z "$now" ] || [ "$now" != "$was" ] || break; was=$now; sleep 0.7; done
+press -l /login; see '^\W*/login'; sleep 0.5; press Enter
+see '→ Sign in with an account'; press Enter
+see 'Select provider'; press -l codex
+see '→ OpenAI Codex'; press Enter
+see '→ Browser login'; press Down
+see '→ Device code login'; press Enter
+see 'Enter code: |Failed to login'
+screen | grep -oE 'Enter code: .*' | sed 's/Enter code/one-time code/' | grep . || exit 3
+while sleep 1; do
+    ! grep -qs openai-codex ~/.pi/agent/auth.json || { sleep 1; exit 0; }
+    screen | grep -q 'Enter code: ' || { sleep 1; grep -qs openai-codex ~/.pi/agent/auth.json; exit; }
+done"""
+# What each is called, how to see that it is done, its program, the command there, and what to do on the page.
 SIGN_INS = {
-    "github": ("GitHub", "gh auth status --hostname github.com", "gh auth login --hostname github.com --git-protocol https --web --insecure-storage && gh auth setup-git", (),
-               "Copy the code, press Enter, and give it to the page that opens. (The sign-in is kept in a file only you can read, so that an office works before anybody logs in.)"),
-    "claude": ("Claude", "[ -s ~/.claude/.credentials.json ]", "claude auth login", (), "Sign in on the page that opens. If it shows a code, paste it here."),
-    "codex": ("Codex", "[ -s ~/.codex/auth.json ]", "codex login", BACK, "Sign in on the page that opens."),
-    "pi": ("Pi", "grep -qs openai ~/.pi/agent/auth.json", "pi", BACK, "Pi starts here. Type /login, choose OpenAI, sign in on the page that opens, and then type /quit."),
+    # In a file only that person can read, so that an office works before anybody logs in.
+    "github": ("GitHub", "gh auth status --hostname github.com", "gh",
+               "gh auth login --hostname github.com --git-protocol https --web --insecure-storage </dev/null && gh auth setup-git", "The page must say GitHub CLI."),
+    "claude": ("Claude", "[ -s ~/.claude/.credentials.json ]", "claude", "BROWSER=/bin/false claude auth login", ""),
+    "codex": ("Codex", "[ -s ~/.codex/auth.json ]", "codex", "codex login --device-auth </dev/null", "The page must say Codex."),
+    "pi": ("Pi", "grep -qs openai ~/.pi/agent/auth.json", "pi", "bash -c " + shlex.quote(PI) + " </dev/null", "The page must say Codex: Pi uses the same sign-in."),
 }
+CODES = {"github": ("github", r"[A-Z0-9]{4}-[A-Z0-9]{4}"), "codex": ("device", r"[A-Z0-9]{4}-[A-Z0-9]{4,6}"), "pi": ("device", r"[A-Z0-9]{4}-[A-Z0-9]{4,6}")}
+CLAUDE_CODE = r"[A-Za-z0-9_-]{16,512}#[A-Za-z0-9_-]{16,512}"
+# Without a code, on this terminal. OpenAI's page then answers to localhost:1455, which is that computer's.
+BY_BROWSER = {"codex": ("codex login", "Sign in on the page that opens."),
+              "pi": ("pi", "Pi starts here. Type /login, choose OpenAI, sign in on the page that opens, and then type /quit.")}
+# The command ends there when this side goes away, so that no code stays good that nobody waits for.
+HANG_UP = "exec 3<&0; set -m; { cat <&3; kill 0; } | { %s\ns=$?; trap '' TERM; kill 0; exit $s; } & wait $! 2>/dev/null"
+
+
+def nothing():
+    pass
+
+
+meanwhile = nothing  # what goes on while the person is waited for
+
+
+def answer(question):
+    """What the person types after it; what was typed before the question does not count."""
+    global asked
+    termios.tcflush(0, termios.TCIFLUSH)
+    print(question, end=" ", flush=True)
+    asked = question
+    try:
+        while not select.select([0], [], [], 1)[0]:
+            meanwhile()
+        text = os.read(0, 4096)
+    finally:
+        asked = ""
+    if not text:
+        say("")
+        raise EOFError
+    return text.decode(errors="replace").strip()
 
 
 def yes(question):
     try:
-        return not input(f"{question} [Enter = yes, n = not now] ").strip().lower().startswith("n")
+        return not answer(f"{question} [Enter = yes, n = not now]").lower().startswith("n")
     except EOFError:
         return False
 
 
-def sign_in(m, which, asked=False):
-    title, check, command, options, hint = SIGN_INS[which]
-    if ask(m, check) is not None:
-        did(m, which)
-        return True
-    if not asked and not yes(f"{m['name']}: sign in to {title}?"):
-        return False
-    say(hint)
-    at_terminal(m, SHIM + command, *options)
-    if ask(m, check) is None:
-        say(f"{m['name']}: not signed in to {title}. Later: new-machine sign-in {m['name']} {which}")
+def clipboard(text=None):
+    """What is in this computer's clipboard, or puts this in it. None without a clipboard tool, or when it is not in."""
+    if not os.environ.get("DISPLAY") or not shutil.which("xclip"):
+        return None
+    try:
+        r = subprocess.run(["xclip", "-selection", "clipboard", *(["-o"] if text is None else [])], input=text or "", stdout=subprocess.PIPE if text is None else subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, text=True, errors="replace", timeout=3)
+        good = r.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        good = False
+    if text is None:
+        return r.stdout if good else ""
+    return text if good else None
+
+
+class one_at_a_time:
+    """One code at a time on this computer: it has one clipboard and one person."""
+    def __enter__(self):
+        self.file, told = open(STATE / "signing-in", "w"), False
+        while True:
+            try:
+                return fcntl.flock(self.file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                if not told:
+                    say("Another sign-in is going on here. This one waits for it.")
+                told = True
+                meanwhile()
+                time.sleep(1)
+    def __exit__(self, *_):
+        self.file.close()
+
+
+def show_code(m, which, code, copied, opened):
+    title, page = SIGN_INS[which][0], PAGES[CODES[which][0]]
+    if not sys.stdin.isatty():
+        return say(f"{m['name']}: {title} code {code} for {page} ({'the page is open here' if opened else 'open that page'}, {'the code is in the clipboard' if copied else 'the code is NOT in the clipboard'})")
+    bold, normal = ("\x1b[1m", "\x1b[0m") if os.environ.get("TERM", "dumb") != "dumb" else ("", "")
+    wide = "   ".join(code)
+    say("", f"{m['name']}: {title}", "", f"    ┌{'─' * (len(wide) + 8)}┐", f"    │{' ' * (len(wide) + 8)}│", f"    │    {bold}{wide}{normal}    │", f"    │{' ' * (len(wide) + 8)}│", f"    └{'─' * (len(wide) + 8)}┘", "",
+        f"{code} is in the clipboard: paste it" if copied else f"There is no clipboard tool here (it takes xclip, on a desktop), so type it: {code}",
+        f"on the page that {'opens' if opened else 'you open yourself'}, {page}, and approve. {SIGN_INS[which][4]}",
+        "It goes on by itself then. To leave this one for later, type n and Enter." + (" If the page says that sign-in by code is switched off, type b and Enter." if which in BY_BROWSER else ""))
+
+
+def by_code(m, which):
+    """One sign-in with a code. How it went: in, no code, bad code, not in, later or browser."""
+    title, person = SIGN_INS[which][0], sys.stdin.isatty()
+    p = subprocess.Popen(ssh(m, HANG_UP % SIGN_INS[which][3]), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    before = termios.tcgetattr(0) if person else None
+    # What it prints is kept nowhere: it is another computer's, and may have a token in it.
+    text, code, page, sent, end, held = "", None, None, False, time.time() + 150, None
+    try:
+        while time.time() < end:
+            ready_now = select.select([p.stdout, *([0] if person and (code or page) else [])], [], [], 1)[0]
+            meanwhile()
+            if p.stdout in ready_now:
+                data = os.read(p.stdout.fileno(), 65536)
+                if not data:
+                    good = p.wait() == 0
+                    return "in" if good else "not in" if code or sent else "no code"
+                text = (text + data.decode(errors="replace"))[-8000:]
+            if which == "claude":
+                if not page:
+                    found = next((u for u in re.findall(r"(https://\S+)\s", plain(text)) if "/oauth/" in u), None)
+                    if not found:
+                        continue
+                    page = own_address(found, {"claude"})
+                    if not page:
+                        return "bad code"
+                    held, end = clipboard(), time.time() + CODE_MINUTES * 60
+                    if not person and held is None:
+                        say(f"{m['name']}: Claude's code comes back through the clipboard, and there is no clipboard tool here (it takes xclip, on a desktop). In a terminal it can be pasted.")
+                        return "later"
+                    opened = open_page(page, set())
+                    if not person:
+                        say(f"{m['name']}: Claude {'has its page open here' if opened else f'needs this page opened: {page}'}. Sign in there and copy the code it shows; it is taken from the clipboard.")
+                    else:
+                        say("", f"{m['name']}: Claude", "", ("Sign in on the page that opens." if opened else f"Open this page yourself and sign in: {page}") + " It shows a code: copy it.",
+                            "That is all, it is taken from the clipboard. Or paste it here, then Enter; it is not shown." if held is not None
+                            else "There is no clipboard tool here (it takes xclip, on a desktop), so paste it here, then Enter; it is not shown.", "To leave this one for later, type n and Enter.")
+                        quiet = termios.tcgetattr(0)
+                        quiet[3] &= ~termios.ECHO
+                        termios.tcsetattr(0, termios.TCSAFLUSH, quiet)
+            elif not code:
+                found = re.search(r"one-time code(?: \([^)\n]*\))?:?\s*(\S[^\n]*)\n", plain(text))
+                if not found:
+                    continue
+                if not re.fullmatch(CODES[which][1], found[1].strip()):
+                    return "bad code"
+                code, end = found[1].strip(), time.time() + (CODE_MINUTES + 1) * 60
+                copied = clipboard(code) is not None
+                if person:
+                    termios.tcflush(0, termios.TCIFLUSH)
+                show_code(m, which, code, copied, open_page(PAGES[CODES[which][0]], set()))
+            typed = ""
+            if 0 in ready_now:
+                data = os.read(0, 4096)
+                if not data:
+                    return "later"
+                typed = data.decode(errors="replace").strip()
+                if typed.lower() == "n":
+                    return "later"
+                if typed.lower() == "b" and which in BY_BROWSER:
+                    return "browser"
+            if page and not sent:
+                copied, held = (clipboard() or "").strip(), held or ""
+                back = next((c for c in (typed, copied if copied != held.strip() else "") if re.fullmatch(CLAUDE_CODE, c)), None)
+                if back:
+                    p.stdin.write(back.encode() + b"\n")
+                    p.stdin.flush()
+                    code, sent, end = back, True, time.time() + 60
+                    say(f"{m['name']}: got Claude's code.")
+                elif typed:
+                    say("That is not the code. It is long, with a # in the middle: copy all of it.")
+        return "not in" if code or page else "no code"
+    except BrokenPipeError:
+        return "not in"
+    finally:
+        if before:
+            termios.tcsetattr(0, termios.TCSADRAIN, before)
+        if code and (clipboard() or "").strip() == code:
+            clipboard("")
+        try:
+            p.stdin.close()
+        except BrokenPipeError:
+            pass
+        try:
+            p.wait(5)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
+        p.stdout.close()
+
+
+def signed_in(m, which):
+    if ask(m, SIGN_INS[which][1]) is None:
         return False
     did(m, which)
     return True
+
+
+def sign_in(m, which):
+    """That one, from its page to its end. Whether it is signed in."""
+    name, title, person = m["name"], SIGN_INS[which][0], sys.stdin.isatty()
+    if signed_in(m, which):
+        say(f"{name}: signed in to {title}.")
+        return True
+    if ask(m, f"command -v {SIGN_INS[which][2]}") is None:
+        why = "it does not answer" if ask(m, "true") is None else "its program is not installed there yet"
+    else:
+        for again in (False, True):
+            with one_at_a_time():
+                how = by_code(m, which)
+            if how != "not in" or signed_in(m, which) or again or not person or not yes(f"{name}: {title}'s code expired, or was not taken. A new one?"):
+                break
+        if which in BY_BROWSER and person and how in ("no code", "browser"):
+            command, hint = BY_BROWSER[which]
+            say(f"{name}: {title} gave no code, so it goes through the browser." if how == "no code" else f"{name}: {title} through the browser.", hint)
+            at_terminal(m, SHIM + command, "-L", "1455:localhost:1455")
+        if signed_in(m, which):
+            say(f"{name}: signed in to {title}.")
+            return True
+        why = {"no code": "no code came from there", "bad code": "what came from there is not what this program knows, so nothing was opened",
+               "not in": "the code expired, or was not taken"}.get(how, "left for later")
+    say(f"{name}: NOT signed in to {title}: {why}. Again: new-machine sign-in {name} {which}")
+    return False
+
+
+def sign_ins(m):
+    """All that are missing, one after another, once the person says that they are there."""
+    left = [w for w in SIGN_INS if not m["done"].get(w) and not signed_in(m, w)]
+    many = ("one code", "two codes", "three codes", "four codes")
+    if left and yes(f"{m['name']}: sign in now? {many[len(left) - 1].capitalize()}, about a minute each."):
+        if asking.locked():
+            say("First the Tailscale page that is open here.")
+        with asking:
+            left = [w for w in left if not sign_in(m, w)]
+    return left
 
 
 def new_password(name):
@@ -644,12 +908,17 @@ def drop_key():
 def with_person(m):
     """The sign-ins, the office and the end. Whether nothing is left."""
     if not sys.stdin.isatty():
-        say(f"{m['name']}: now the sign-ins, which need you. In a terminal: new-machine")
+        say(f"{m['name']}: now the sign-ins, which need you. In a terminal: new-machine. Or one at a time: new-machine sign-in {m['name']}")
         return False
-    say("", f"{m['name']} is ready for the sign-ins.")
-    left = [w for w in SIGN_INS if not m["done"].get(w) and not sign_in(m, w)]
-    if not m["done"].get("office") and not ("github" not in left and yes(f"{m['name']}: make its Agent Office?") and office(m)):
-        left.append("office")
+    say("", f"{m['name']} is ready for you.")
+    left = sign_ins(m)
+    if not m["done"].get("office"):
+        made = "github" not in left and yes(f"{m['name']}: make its Agent Office?")
+        if made:
+            with asking:
+                made = office(m)
+        if not made:
+            left.append("office")
     if not m["done"].get("tailscale"):
         left.append("tailscale")
     if not left:
@@ -671,7 +940,7 @@ def cmd_go():
         die("it runs already, in another terminal")
     door = open_door()
     show_line(door)
-    results, ended = {}, set()
+    results, ended, called = {}, set(), set()
 
     def work(m):
         try:
@@ -687,21 +956,34 @@ def cmd_go():
             busy.discard(m["name"])
 
     seen = {}
+
+    def newcomers():
+        for m in machines():
+            # Once more when it came to the door again.
+            if is_open(m) and seen.get(m["name"]) != m["until"] and m["name"] not in busy:
+                seen[m["name"]] = m["until"]
+                results.pop(m["name"], None)
+                ended.discard(m["name"])
+                say(f"{m['name']} is here: {about(m)}")
+                busy.add(m["name"])
+                threading.Thread(target=work, args=(m,), daemon=True).start()
+
+    global meanwhile
+    meanwhile = newcomers
     try:
         while True:
-            for m in machines():
-                # Once more when it came to the door again.
-                if is_open(m) and seen.get(m["name"]) != m["until"] and m["name"] not in busy:
-                    seen[m["name"]] = m["until"]
-                    results.pop(m["name"], None)
-                    ended.discard(m["name"])
-                    say(f"{m['name']} is here: {about(m)}")
-                    busy.add(m["name"])
-                    threading.Thread(target=work, args=(m,), daemon=True).start()
+            newcomers()
+            for name in sorted(ready - called):
+                called.add(name)
+                if name in results:
+                    continue
+                if sys.stdin.isatty():
+                    sign_ins(machine(name))
+                else:
+                    say(f"{name}: the sign-ins can be done now, each with the person here: new-machine sign-in {name}")
             for name in [n for n, good in list(results.items()) if n not in ended]:
                 if results[name]:
-                    with asking:
-                        with_person(machine(name))
+                    with_person(machine(name))
                 ended.add(name)
             if seen and not busy and ended >= set(seen):
                 if not sys.stdin.isatty() or not door_open():
@@ -789,10 +1071,16 @@ def main():
         else:
             if rest[1:] and rest[1] not in SIGN_INS:
                 die(f"sign in to what? One of: {', '.join(SIGN_INS)}")
-            if not sys.stdin.isatty():
-                die("a sign-in needs you, in a terminal")
-            for which in rest[1:2] or SIGN_INS:
-                sign_in(m, which, asked=bool(rest[1:]))
+            good = True
+            try:
+                for which in rest[1:2] or SIGN_INS:
+                    good = sign_in(m, which) and good
+                    # Without a terminal nobody says that the person is still there: no next page then.
+                    if not good and not sys.stdin.isatty():
+                        break
+            except KeyboardInterrupt:
+                die("stopped")
+            sys.exit(0 if good else 1)
     else:
         die("there is no such command. new-machine --help says what there is.")
 
