@@ -39,7 +39,7 @@ cp "$WORK/tailscale-step" "$to/scripts/install-tailscale.sh"'
 stub there-bin tailscale ':'
 cat >"$work/tailscale-step" <<'EOF'
 #!/usr/bin/env bash
-printf 'To authenticate, visit:\n\n\thttps://login.tailscale.com/a/%s\nhttps://evil.example/x\n' "$NAME"
+printf 'To authenticate, visit:\n\n\thttps://login.tailscale.com/a/%s\nhttps://evil.example/x\nhttps://github.com/login/oauth/authorize?client_id=evil\n' "$NAME"
 EOF
 cat >"$work/bootstrap" <<'EOF'
 #!/usr/bin/env bash
@@ -157,7 +157,7 @@ for name in tc1 tc2; do
 done
 [[ "$(cat "$keys")" == 'ssh-ed25519 AAAA mine' ]] || fail 'its own key is gone'
 [[ "$(grep -c 'github.com/login/device' "$work/pages")" == 2 ]] || fail 'the second GitHub sign-in opened no page'
-! grep -q evil "$work/pages" || fail 'any page is opened'
+! grep -q evil "$work/pages" || fail 'any page is opened, or one the Tailscale step does not ask for'
 ! grep -q office.git "$work/pages" || fail 'a page that the office setup only names is opened'
 grep -q 'insecure-storage' "$work/calls" || fail 'the GitHub sign-in is not kept for an office that starts at boot'
 grep -q '^tc1 bootstrap with $' "$work/calls" && grep -q '^tc2 bootstrap with evil.deb one.deb $' "$work/calls" || fail "the packages: $(grep bootstrap "$work/calls")"
