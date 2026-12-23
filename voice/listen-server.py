@@ -446,12 +446,16 @@ class Handler(BaseHTTPRequestHandler):
         self.answer(200, {"status": "ok"})
 
     def transcribe(self, audio, who):
+        # Waiting for the model counts as talking: a key let go while it loads doesn't end it under this recording.
+        mine = (who, threading.get_ident())
+        holds[mine] = time.monotonic() + HOLD
         try:
             said = listening.hear(audio)
         except Exception as error:
             print(f"could not read a recording: {error}", flush=True)
             return self.answer(422 if isinstance(error, ValueError) else 503, {"error": "that recording could not be read"})
         finally:
+            holds.pop(mine, None)
             # The office sends what was said so far again and again: those say they are not the end.
             if not self.headers.get("x-more"):
                 holds.pop(who, None)
