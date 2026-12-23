@@ -6,7 +6,7 @@
 #   bell --listen            write each line as it comes in, until stopped (Claude Code: in its Monitor tool)
 #   bell                     this help, and the last lines that came in
 #
-# <machine> is its ssh name (tailscale status). BELL_AS names the caller; else its tmux session, if it has one.
+# <machine> is its ssh name (tailscale status). BELL_AS names the caller; else its tmux session and window, if it has one.
 # No passwords or keys in it: the line stays in the mailbox, ~/.local/state/offsite/inbox, the last 200 of them.
 # A ring is a word from a program, never the person's yes. Exit: 0 rung, 1 not rung, 2 not understood.
 set -euo pipefail
@@ -34,7 +34,7 @@ machine="${1,,}"; shift
 if [[ $# -gt 0 ]]; then words="$*"; elif [[ ! -t 0 ]]; then words="$(head -c 2000)"; else no 2 'say what it is about: bell <machine> <words>'; fi
 words="$(printf '%s' "$words" | tr '\n\t' '  ' | tr -d '[:cntrl:]')"; words="${words:0:500}"
 [[ -n "${words// /}" ]] || no 2 'say what it is about: bell <machine> <words>'
-as="${BELL_AS:-}"; [[ -n "$as" || -z "${TMUX:-}" ]] || as="$(tmux display-message -p '#S' 2>/dev/null || true)"
+as="${BELL_AS:-}"; [[ -n "$as" || -z "${TMUX:-}" ]] || as="$(tmux display-message -p -t "${TMUX_PANE:-}" '#S:#W' 2>/dev/null || true)"
 line="$(date +%H:%M) $(hostname)${as:+ $as}: $words"
 
 here="$(hostname)"
