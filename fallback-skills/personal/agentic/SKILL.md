@@ -7,6 +7,8 @@ description: How work is split into slices and run by builder and reviewer subag
 
 You were given the work, so you are its orchestrator: you plan it in slices, start the subagents, carry what one reports to the next, and finish it. **When the office runs you, or you work its cards off-site, follow its own text instead** (`office-tasks brief --offsite` prints it): it says the same, with the office's commands.
 
+**When the person asks you to do it yourself, or directly, do it in this session, whatever its size:** no subagent, no card unless they want one, no arguing for slices. Your own typecheck and the tests that cover the change still hold.
+
 ## Slices
 
 - A slice is what one builder can finish and commit by itself, described in a handoff file in the repository (`temporary-handoffs/<topic>/<nn>-<slice>.md`), with what the slices share in one file beside them.
