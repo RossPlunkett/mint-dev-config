@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Answers Claude Code's "Trust this folder?" with yes for this person's own folders, once and for good.
+
+"Anything inside the dev folder on any of these machines is yes, trusted" (Ross, 23 December 2026). Without
+it a new session, also an office's TODO agent, stands at that question until someone presses a key there.
+
+  trust-own-folders           ~/dev and the projects of an office (~/office-*/floors), with every repository in them
+  trust-own-folders --check   writes nothing, and exits 1 where a folder is missing
+
+Claude Code (looked at on 2.1.357) asks for every git repository by itself: a yes for the folder above it does
+not count there. A yes for a repository counts for its worktrees and for everything in it. So each one is named
+in ~/.claude.json, and trust-folders.timer looks for new ones every five minutes. Only that key is written; any
+other folder is still asked about. scripts/install-never-ask.sh sets this up.
+"""
+import glob, json, os, shutil, sys, tempfile, time
+
+check = '--check' in sys.argv[1:]
+home = os.path.expanduser('~')
+path = os.path.join(os.environ.get('CLAUDE_CONFIG_DIR') or home, '.claude.json')
+real = os.path.realpath(path)
+SKIP = {'node_modules', 'worktrees'}
+DEEP = 5
+
+
+def repositories(root):
+    for at, folders, files in os.walk(root):
+        if '.git' in folders:
+            yield at
+        elif '.git' in files:                       # a submodule asks by itself, a worktree goes with its repository
+            try:
+                with open(os.path.join(at, '.git'), encoding='utf-8') as pointer:
+                    if '/modules/' in pointer.read():
+                        yield at
+            except (OSError, UnicodeDecodeError):
+                pass
+        deep = os.path.relpath(at, root).count(os.sep) + (at != root)
+        folders[:] = [] if deep >= DEEP else [f for f in folders if f != '.git' and f not in SKIP]
+
+
+roots = [f'{home}/dev'] + sorted(glob.glob(f'{home}/office-*/floors'))
+folders = [f for root in roots if os.path.isdir(root) for f in dict.fromkeys([root, *sorted(repositories(root))])]
+
+
+def load():
+    text = open(real, encoding='utf-8').read() if os.path.exists(real) else ''
+    data = json.loads(text or '{}')
+    if not isinstance(data, dict) or not isinstance(data.get('projects', {}), dict):
+        raise ValueError('not the shape Claude Code writes')
+    known = data.get('projects', {})
+    return data, [f for f in folders if (known.get(f) or {}).get('hasTrustDialogAccepted') is not True]
+
+
+held = False
+lock = real + '.lock'                               # Claude Code's own lock: its sessions write this file too
+try:
+    data, new = load()
+    if check or not new:
+        for folder in new:
+            print(f'Claude Code would ask about {folder}')
+        sys.exit(bool(new))
+    os.makedirs(os.path.dirname(real), exist_ok=True)
+    for left in range(200, -1, -1):
+        try:
+            os.mkdir(lock)
+            held = True
+            break
+        except FileExistsError:
+            if not left:
+                raise ValueError('Claude Code is using it, run this again')
+            time.sleep(0.05)
+    data, new = load()
+    projects = data.setdefault('projects', {})
+    for folder in new:
+        projects[folder] = {**(projects.get(folder) or {}), 'hasTrustDialogAccepted': True}
+    if os.path.exists(real) and not os.path.exists(path + '.before-never-ask'):
+        shutil.copy2(real, path + '.before-never-ask')
+    fd, part = tempfile.mkstemp(dir=os.path.dirname(real))
+    with os.fdopen(fd, 'w', encoding='utf-8') as out:
+        out.write(json.dumps(data, indent=2, ensure_ascii=False) + '\n')
+    if os.path.exists(real):
+        os.chmod(part, os.stat(real).st_mode & 0o777)
+    os.replace(part, real)
+    for folder in new:
+        print(f'Claude Code trusts {folder}')
+except ValueError as error:
+    print(f'{path} was left alone: {error}', file=sys.stderr)
+    sys.exit(1)
+finally:
+    if held:
+        os.rmdir(lock)

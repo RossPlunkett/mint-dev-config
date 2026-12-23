@@ -1,0 +1,7 @@
+[Unit]
+Description=Claude Code trusts this person's own folders
+
+[Service]
+Type=oneshot
+Nice=15
+ExecStart=%h/.local/bin/trust-own-folders

@@ -1,0 +1,9 @@
+[Unit]
+Description=Look for new repositories that Claude Code would ask about
+
+[Timer]
+OnStartupSec=20
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target

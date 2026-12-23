@@ -4,7 +4,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 export CLAUDE_CONFIG_DIR="$tmp/claude" CODEX_HOME="$tmp/codex"; run="$ROOT/scripts/install-never-ask.sh"
-export HOME="$tmp/home"; mkdir -p "$HOME/dev" "$HOME/office-here/floors" "$HOME/agent-office-data-here/floors"
+export HOME="$tmp/home"; mkdir -p "$tmp/bin" "$HOME/dev/a/b" "$HOME/dev/node_modules/x/.git" "$HOME/office-here/floors/me/app/.git" "$HOME/agent-office-data-here/floors"
+git init -q "$HOME/dev/a/b"; git -C "$HOME/dev/a/b" -c user.name=x -c user.email=x@example.com commit -q --allow-empty -m x; git -C "$HOME/dev/a/b" worktree add -q "$HOME/dev/tree"
+printf '#!/bin/sh\necho "$*" >>"%s/units"\n' "$tmp" >"$tmp/bin/systemctl"; chmod +x "$tmp/bin/systemctl"; export PATH="$tmp/bin:$PATH"
 trust="$CLAUDE_CONFIG_DIR/.claude.json" claude="$CLAUDE_CONFIG_DIR/settings.json" codex="$CODEX_HOME/config.toml"
 no() { echo "FAILED: $1" >&2; exit 1; }
 is() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if eval(sys.argv[2]) else 1)' "$claude" "$1" || no "$2"; }
@@ -13,7 +15,8 @@ toml() { python3 -c 'import tomllib,sys; d=tomllib.load(open(sys.argv[1],"rb"));
 is 'd=={"permissions":{"defaultMode":"bypassPermissions","denyInsteadOfPrompting":True},"skipDangerousModePermissionPrompt":True,"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}}' 'a new Claude file'
 toml 'd=={"approval_policy":"never","sandbox_mode":"danger-full-access"}' 'a new Codex file'
 trusts() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); H=sys.argv[3]; sys.exit(0 if eval(sys.argv[2]) else 1)' "$trust" "$1" "$HOME" || no "$2"; }
-trusts 'd=={"projects":{H+"/dev":{"hasTrustDialogAccepted":True},H+"/office-here/floors":{"hasTrustDialogAccepted":True}}}' 'his own folders are trusted, and no others'
+trusts 'd=={"projects":{H+f:{"hasTrustDialogAccepted":True} for f in ("/dev","/dev/a/b","/office-here/floors","/office-here/floors/me/app")}}' 'his own folders and each repository in them are trusted, and no others'
+grep -q 'enable --now trust-folders.timer' "$tmp/units" && [[ -x "$HOME/.local/bin/trust-own-folders" ]] || no 'new repositories are looked for'
 [[ -z "$("$run")" ]] || no 'a second run changes nothing'
 "$run" --check || no 'the check finds fault with what was written'
 rm "$codex"; ! "$run" --check >/dev/null && [[ ! -e "$codex" ]] || no 'the check misses a file, or writes it'

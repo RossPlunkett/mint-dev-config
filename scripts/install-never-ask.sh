@@ -6,21 +6,29 @@
 #   Claude Code  ~/.claude/settings.json: bypassPermissions, its warning counted as read, and what
 #                would still wait for a yes is refused, so that the chat goes on (see /permissions).
 #                Code Mode is switched on (env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE; another value stays)
-#                ~/.claude.json: his own folders count as trusted, with all in them: ~/dev and the
-#                projects of an office (~/office-*/floors). "Anything inside the dev folder on any of
-#                these machines is yes, trusted" (Ross, 23 December 2026). Else a new session, also the
-#                office's TODO agent, stands at "Do you trust this folder?" until someone presses a key.
-#                Run it again when an office is new here. Other folders are still asked about.
+#                ~/.claude.json: his own folders count as trusted (dotfiles/local-bin/trust-own-folders
+#                says which and why); trust-folders.timer does it for new repositories
 #   Codex        ~/.codex/config.toml: approval_policy never, sandbox danger-full-access
 #
-# Only these keys are written, everything else in the files stays. The first time a file is changed,
+# Only these keys are written, everything else in both files stays. The first time a file is changed,
 # a copy stays beside it with .before-never-ask at the end. Run it as often as you like.
 # --check writes nothing, and exits 1 where something is not as it would write it.
 #   https://code.claude.com/docs/en/permission-modes#skip-all-checks-with-bypasspermissions-mode
 set -euo pipefail
-python3 - "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" "${CODEX_HOME:-$HOME/.codex}/config.toml" "${1:-}" \
-    "${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json" <<'PY'
-import glob, json, os, re, shutil, sys, tempfile, time
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+trouble=0
+"$ROOT/dotfiles/local-bin/trust-own-folders" ${1:+"$1"} || trouble=1
+if [[ ${1:-} != --check ]]; then
+    units="$HOME/.config/systemd/user"
+    mkdir -p "$HOME/.local/bin"
+    ln -sfn "$ROOT/dotfiles/local-bin/trust-own-folders" "$HOME/.local/bin/trust-own-folders"
+    install -D -m 0644 "$ROOT/dotfiles/systemd/trust-folders.service" "$units/trust-folders.service"
+    install -D -m 0644 "$ROOT/dotfiles/systemd/trust-folders.timer" "$units/trust-folders.timer"
+    systemctl --user daemon-reload && systemctl --user enable --now trust-folders.timer 2>/dev/null ||
+        printf 'New repositories are not looked for by themselves: no systemd user session (run this again in one).\n' >&2
+fi
+python3 - "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" "${CODEX_HOME:-$HOME/.codex}/config.toml" "${1:-}" <<'PY' || trouble=1
+import json, os, re, shutil, sys, tempfile
 
 def read(path):
     return open(path, encoding='utf-8').read() if os.path.exists(path) else ''
@@ -61,39 +69,6 @@ except ValueError as error:
     failed = True
     print(f'{claude} was left alone, it cannot be read: {error}', file=sys.stderr)
 
-trust = sys.argv[4]
-home = os.path.expanduser('~')
-folders = [f'{home}/dev'] + sorted(glob.glob(f'{home}/office-*/floors'))
-lock = os.path.realpath(trust) + '.lock'             # Claude Code's own lock on this file: running sessions write it too
-held = False
-try:
-    if not check and os.path.exists(trust):
-        for left in range(200, -1, -1):
-            try:
-                os.mkdir(lock)
-                held = True
-                break
-            except FileExistsError:
-                if not left:
-                    raise ValueError('Claude Code is using it, run this again')
-                time.sleep(0.05)
-    data = json.loads(read(trust) or '{}')
-    if not isinstance(data, dict) or not isinstance(data.get('projects', {}), dict):
-        raise ValueError('not the shape Claude Code writes')
-    new = [f for f in folders if (data.get('projects', {}).get(f) or {}).get('hasTrustDialogAccepted') is not True]
-    for folder in new:
-        projects = data.setdefault('projects', {})
-        projects[folder] = {**(projects.get(folder) or {}), 'hasTrustDialogAccepted': True}
-    if new:
-        write(trust, json.dumps(data, indent=2, ensure_ascii=False) + '\n')
-        check or print('Claude Code trusts ' + ', '.join(new) + ' (new sessions).')
-except ValueError as error:
-    failed = True
-    print(f'{trust} was left alone: {error}', file=sys.stderr)
-finally:
-    if held:
-        os.rmdir(lock)
-
 old = read(codex)
 table = re.search(r'(?m)^\s*\[', old)               # keys before the first [table] belong to no table
 top, rest = (old[:table.start()], old[table.start():]) if table else (old, '')
@@ -106,3 +81,4 @@ if top + rest != old:
     check or print('Codex never asks for permission (new sessions).')
 sys.exit(failed or bool(differs))
 PY
+exit "$trouble"
