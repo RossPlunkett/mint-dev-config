@@ -209,6 +209,12 @@ voice_type start; sleep 0.3; voice_type send
 voice_type start; sleep 0.3; voice_type free; sleep 0.2; voice_type stop; sleep 0.2
 [[ "$(xargs <"$talk/played")" == 'on.wav off.wav' && -z "$(ls "$talk/run/voice-type")" ]] || fail 'two taps do not sound when it listens and when it ends'
 rm "$talk/typed"; voice_type stop; [[ ! -e "$talk/typed" ]] || fail 'letting go without a recording typed'
+# A transcriber that fails once, as one that restarts does, doesn't lose what you said.
+cp "$talk/bin/curl" "$talk/curl"
+printf '#!/usr/bin/env bash\nif [[ "$*" == */transcribe* && ! -e "%s/failed" ]]; then : >"%s/failed"; exit 22; fi\nexec "%s/curl" "$@"\n' "$talk" "$talk" "$talk" >"$talk/bin/curl"
+TIDIED='Please run the tests.' voice_type start; sleep 0.3; TIDIED='Please run the tests.' voice_type stop || true
+[[ -e "$talk/failed" && "$(cat "$talk/typed" 2>/dev/null)" == 'Please run the tests.' ]] || fail 'a transcriber that failed once lost the words'
+cp "$talk/curl" "$talk/bin/curl"
 pass 'dictation types tidied words, keeps no recording, and can be dropped'
 
 # Project clones start on dev where the repository has one, else on its default branch.

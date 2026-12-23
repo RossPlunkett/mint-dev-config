@@ -59,7 +59,9 @@ stop() {
     # Its own file from here on: the next recording may begin before this one is written down.
     mine="$(mktemp "$dir/said.XXXXXX")"
     mv -f "$wav" "$mine"
-    text="$(curl -fsS --max-time 600 -H 'content-type: audio/wav' -H 'x-for: voice-type' --data-binary @"$mine" "$listen/transcribe" | python3 -Ic 'import json,sys; print(json.load(sys.stdin)["text"], end="")')" || { rm -f "$mine"; say 'Could not turn that into text' 4000; exit 1; }
+    heard() { curl -fsS --max-time 600 -H 'content-type: audio/wav' -H 'x-for: voice-type' --data-binary @"$mine" "$listen/transcribe" | python3 -Ic 'import json,sys; print(json.load(sys.stdin)["text"], end="")'; }
+    # Once more after a moment, as a service that restarts or a model that was killed for memory comes back.
+    text="$(heard)" || { say 'Writing it down, once more…'; sleep 3; text="$(heard)"; } || { rm -f "$mine"; say 'Could not turn that into text' 4000; exit 1; }
     rm -f "$mine"
     [[ -n "$text" ]] || { say 'Heard nothing'; exit 0; }
     # On one line: a line break would be typed as Enter, and send it.
