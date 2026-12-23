@@ -18,7 +18,7 @@ stub systemctl 'echo "$*" >>"$WORK/calls"
 shift; [[ "$1" == -q ]] && shift; verb="$1"; shift
 for unit in "$@"; do
     case "$verb" in
-        start | restart) touch "$WORK/on/$unit" ;;
+        start | restart) touch "$WORK/on/$unit"; rm -f "$WORK/old" ;;
         stop) [[ ! -s "$WORK/on/$unit" ]] || kill -TERM "$(cat "$WORK/on/$unit")"; rm -f "$WORK/on/$unit" "$WORK/activating/$unit" ;;
         is-active) [[ ! -e "$WORK/activating/$unit" ]] || { echo activating; exit 3; }
             [[ -e "$WORK/on/$unit" ]] && echo active || { echo inactive; exit 3; } ;;
@@ -159,7 +159,7 @@ stub sleep ''
 stub uv 'if [[ $1 == venv ]]; then mkdir -p "$3/bin"; ln -sf /bin/true "$3/bin/python"; else echo "uv $*" >>"$WORK/calls"; fi'
 # Downloads are small files here, with sums of their own; the service answers once it runs.
 stub curl 'for u; do [[ "${last:-}" != -o ]] || out="$u"; last="$u"; done
-if [[ "$u" == */health ]]; then [[ -e "$WORK/on/voice-listen.service" && ! -e "$WORK/mute" ]] && echo Parakeet
+if [[ "$u" == */health ]]; then [[ -e "$WORK/on/voice-listen.service" && ! -e "$WORK/mute" ]] && [[ ! -e "$WORK/old" ]] && echo Parakeet
 else echo "download $(basename "$u")" >>"$WORK/calls"; [[ ! -e "$WORK/offline" ]] || exit 6; printf file >"$out"; fi'
 talk="$work/talk"
 mkdir -p "$talk/dotfiles"; cp -r "$ROOT/scripts" "$ROOT/voice" "$talk/"; cp -r "$ROOT/dotfiles/systemd" "$ROOT/dotfiles/applications" "$talk/dotfiles/"
@@ -180,6 +180,9 @@ grep -q ' enable -q voice-listen.service' "$work/calls" && [[ -e "$work/on/voice
 [[ -s "$listen/ears/encoder.int8.onnx" && ! -e "$listen/.venv" && -z "$(ls "$HOME/.cache/huggingface/hub")" ]] || fail 'Whisper is still there, or Parakeet is not'
 install_voice >/dev/null
 ! grep -qE 'download|uv|restart' "$work/calls" || fail "a second run did again: $(cat "$work/calls")"
+# Cut off once the new files were in place, before the service was started again: the one running is from before.
+touch "$work/old"
+install_voice >/dev/null 2>&1 && grep -q restart "$work/calls" || fail 'cut off before the restart, it never starts the new service'
 echo older >"$listen/listen-server.py"; touch "$work/mute"
 if install_voice >/dev/null 2>&1; then fail 'a service that does not answer was taken for a good one'; fi
 [[ "$(cat "$listen/listen-server.py")" == older && "$(grep -c restart "$work/calls")" == 2 ]] || fail 'the service from before is not back'

@@ -54,13 +54,15 @@ if ! cmp -s "$here/listen-server.py" "$home/listen-server.py" || ! cmp -s "$new/
     systemctl --user daemon-reload
 fi
 runs() { systemctl --user -q is-active voice-listen.service; }
+new() { curl -fsS -m 2 "$health" 2>/dev/null | grep -q Parakeet; }
 if [[ -n "$login" ]]; then systemctl --user enable -q voice-listen.service; fi
-if runs; then [[ -z "$changed" ]] || systemctl --user restart voice-listen.service
+# The files may be new already and the one running from before: a run cut off before it started the new one.
+if runs; then [[ -z "$changed" ]] && new || systemctl --user restart voice-listen.service
 elif [[ -n "$start" ]]; then systemctl --user start voice-listen.service
 else exit 0; fi
 
 for _ in {1..40}; do
-    if curl -fsS -m 2 "$health" 2>/dev/null | grep -q Parakeet; then up=1; break; fi
+    if new; then up=1; break; fi
     sleep 0.25
 done
 if [[ -z "${up:-}" ]]; then
