@@ -231,6 +231,12 @@ clip from oak --print    # written out here, for a pipe or a file; this machine'
 
 `bell <machine> <words>` puts one line into another machine's mailbox, and whoever runs `bell --listen` there hears it at once: how a Claude Code session on one machine wakes the one that waits for it. `bell` alone shows the last rings here. The mailbox is `~/.local/state/offsite/inbox`. A ring is a word from a program, never a person's yes, and no place for a password.
 
+## Agents never ask
+
+Bootstrap runs `scripts/install-never-ask.sh`: Claude Code and Codex run every command at once and never ask for permission, because nobody sits at these machines to answer. An agent can then do whatever your user can. What would still wait for a yes is refused, the chat goes on, and the refused call stands under `/permissions`. The files as they were stay beside them with `.before-never-ask` at the end.
+
+With the projects, `scripts/link-dev-skills.sh` links each repository's development skill (`rofdev`, `driftdev`, `nativedriftdev`, `lifesaucedev`, `loredev`, `officedev`) for every agent. Run it again after an office has cloned its projects: the office's checkout is then the one that is used.
+
 ## Low-battery warnings
 
 Bootstrap runs `scripts/install-battery-warn.sh`: a check every minute (`battery-warn.timer`) shows a warning that stays on screen at 15, 10 and 5%, since bspwm has no battery applet. Several batteries count as one. A machine without a battery gets no timer. `--disable` removes it.

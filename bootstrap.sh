@@ -116,6 +116,7 @@ install_editor_and_skills
 if ((WITH_PROJECTS)); then
     if github_access_ready; then
         clone_projects
+        "$ROOT/scripts/link-dev-skills.sh"
         ((SKIP_BUILD)) || build_projects
     else
         cat <<'EOF'
