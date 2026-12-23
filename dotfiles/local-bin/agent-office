@@ -388,12 +388,12 @@ voice_keys() {
   "$(dirname "$(readlink -f "$0")")/../../scripts/install-voice-keys.sh" "$INSTALL" "$OFFICE_HOME" || say "the number pad wasn't turned on (see above); the office is fine"
 }
 
-# The office's skills for the person's own sessions, which talk through it: links into this install, where every agent finds
+# The office's skills for every session on this machine, by their titles: links into this install, where every agent finds
 # them (sync-skills passes them on to Claude Code, and drops those of an office that is gone). Only a link into an install
 # is replaced; a skill of the person's by that name stays. Never fatal.
 link_skills() {
   local name link from shared="$HOME/.agents/skills"
-  for name in talk-to-me interview-me zoom-in; do
+  for name in talk-to-me interview-me zoom-in other-machines; do
     link="$shared/$name" from="$INSTALL/pi-comms/skills/$name"
     [[ -f "$from/SKILL.md" ]] || continue
     if [[ -L "$link" && ( "$(readlink -- "$link")" == */agent-office-*/pi-comms/skills/"$name" || "$(readlink -- "$link")" == "$from" ) ]]; then rm -f -- "$link"; fi

@@ -279,11 +279,11 @@ shared="$HOME/.agents/skills" claude="$HOME/.claude/skills" theirs="$install/pi-
 [[ -z "$(ls "$shared")" ]] || fail 'skills were linked before the office had any'
 printf '%s\n' pi-comms deploy >>"$install/.git/info/exclude"
 mkdir -p "$install/deploy"; echo 'install_worker_tools() { :; }' >"$install/deploy/worker-tools.sh"
-for name in talk-to-me interview-me zoom-in fry-me; do skill "$theirs" "$name" office; done
+for name in talk-to-me interview-me zoom-in other-machines fry-me; do skill "$theirs" "$name" office; done
 skill "$shared" zoom-in mine
 mkdir -p "$claude"; ln -s "$HOME/agent-office-old/pi-comms/skills/talk-to-me" "$shared/talk-to-me"
 update; update
-for name in talk-to-me interview-me; do
+for name in talk-to-me interview-me other-machines; do
     [[ "$(readlink "$shared/$name")" == "$theirs/$name" && "$(readlink "$claude/$name")" == "$shared/$name" ]] || fail "after an update $name is not linked"
 done
 [[ ! -L "$shared/zoom-in" && "$(tail -n 1 "$shared/zoom-in/SKILL.md")" == mine ]] || fail "a skill of the person's was replaced"
