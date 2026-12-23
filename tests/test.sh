@@ -158,6 +158,8 @@ SH
 keys() { PATH="$tail_stub:$PATH" "$ROOT/dotfiles/local-bin/tailnet-host-keys" "$1"; }
 [[ "$(keys laptop)" == 'laptop ssh-ed25519 AAAAgood' && "$(keys 100.1.1.1)" == '100.1.1.1 ssh-ed25519 AAAAgood' && -z "$(keys github.com)$(keys '')" ]] || fail 'host keys do not come from the tailnet'
 printf '#!/bin/sh\nexit 1\n' >"$tail_stub/tailscale"; [[ -z "$(keys laptop 2>&1)" ]] || fail 'tailnet-host-keys is loud without Tailscale'
+# ssh refuses a command whose path only becomes whole by its %d.
+[[ "$(sed -n 's/^ *KnownHostsCommand //p' "$ROOT/dotfiles/ssh/tailnet.conf")" == '/usr/bin/python3 %d/.local/bin/tailnet-host-keys %H' ]] || fail 'the KnownHostsCommand of ssh has no full path'
 pass 'ssh knows a machine of the tailnet by the keys Tailscale vouches for'
 
 # With a sign-in in its file, gh never sees the keyring, which waits for ever while nobody is logged in; else it does.
