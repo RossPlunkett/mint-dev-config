@@ -69,6 +69,7 @@ install_node_tools() {
     nvm alias default 22
     nvm use 22
     npm install --global @anthropic-ai/claude-code @railway/cli http-server bun
+    "$ROOT/scripts/install-claude-settings.sh"
     "$ROOT/scripts/install-pi.sh"
     "$ROOT/scripts/install-agent-tools.sh"
     "$ROOT/scripts/install-playwright.sh"
