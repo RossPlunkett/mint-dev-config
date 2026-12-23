@@ -25,8 +25,8 @@ say() { notify-send -a voice-type -t "${2:-1500}" -h string:x-canonical-private-
 # doesn't know it, and the recording has begun by then.
 tell() { (curl -fsS --max-time 5 -X POST -H 'x-voice: 1' -H 'x-for: voice-type' -H 'content-length: 0' "$listen/$1" >/dev/null 2>&1 &) || true; }
 
-# The Agent Office's speech (until the office itself looks at `pid`): silent at once while you talk, on again a second and
-# a half after. Muted too, as its player has up to two seconds of sound in store. One of these at a time.
+# The Agent Office's speech (until the office itself looks at `pid`): silent at once while you talk, on again three
+# quarters of a second after. Muted too, as its player has up to two seconds of sound in store. One of these at a time.
 hush() {
     (
         exec 9>"$dir/hush.lock"; flock -n 9 || exit 0
@@ -41,7 +41,7 @@ def do(i, pid, stop):
     except OSError: pass
     subprocess.run(["pactl", "set-sink-input-mute", str(i), "1" if stop else "0"], stderr=subprocess.DEVNULL)
 try:
-    while time.time() - quiet < 1.5 and time.time() - began < 900:
+    while time.time() - quiet < 0.75 and time.time() - began < 900:
         if talking(): quiet = time.time()
         try: found = json.loads(subprocess.run(["pactl", "-f", "json", "list", "sink-inputs"], capture_output=True, text=True).stdout or "[]")
         except ValueError: found = []
