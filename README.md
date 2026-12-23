@@ -46,7 +46,7 @@ What it opens, and what is trusted:
 - **The line itself is plain http.** Somebody who already controls your home network, its router or your Wi-Fi's traffic, could change the script on its way, as with any http download. Use it at home, not in a café. From then on everything goes over ssh, and only to the computer whose own key came with the line.
 - **The new computer is trusted with the sign-ins you approve for it.** It can have only the sign-in pages of Tailscale, GitHub, Claude and OpenAI opened here, at addresses written in `new-machine`; for Tailscale, Claude and OpenAI's browser sign-in, only the part that stands for its own sign-in comes from there. Approve a page only while you are setting that computer up, and only if it names GitHub CLI, Claude Code or Codex.
 - **A code** from there reaches the screen and the clipboard only if it looks exactly like one, and is taken out of the clipboard afterwards. A clipboard history, such as CopyQ's, may still list it; it is used up or expired by then. No code of Claude's and no token is shown, logged or kept here. While Claude's page is open, the clipboard is read to find its code.
-- **GitHub's sign-in** is kept in a file there that only you can read (`gh --insecure-storage`), because an office that starts before anybody logs in can't open the desktop's keyring.
+- **GitHub's sign-in** is kept in a file there that only you can read (`gh --insecure-storage`), because an office that starts before anybody logs in can't open the desktop's keyring. If git there has no name and address for commits, it gets those of the finished computer.
 
 **Without another computer at hand**, on the new one itself, in this order:
 

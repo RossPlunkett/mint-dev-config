@@ -573,9 +573,11 @@ while sleep 1; do
 done"""
 # What each is called, how to see that it is done, its program, the command there, and what to do on the page.
 SIGN_INS = {
-    # In a file only that person can read, so that an office works before anybody logs in.
-    "github": ("GitHub", "gh auth status --hostname github.com", "gh",
-               "gh auth login --hostname github.com --git-protocol https --web --insecure-storage </dev/null && gh auth setup-git", "The page must say GitHub CLI."),
+    # In a file only that person can read, so that an office works before anybody logs in. gh is the one of this
+    # repository from the start, or it and git would wait for the keyring then, for ever; setup-git tells git its path.
+    "github": ("GitHub", "timeout 60 gh auth status --hostname github.com", "gh", """own=~/mint-dev-config/dotfiles/local-bin/gh
+[ ! -x "$own" ] || [ -e ~/.local/bin/gh ] || { mkdir -p ~/.local/bin; ln -s "$own" ~/.local/bin/gh; }
+gh auth login --hostname github.com --git-protocol https --web --insecure-storage </dev/null && timeout 60 gh auth setup-git""", "The page must say GitHub CLI."),
     "claude": ("Claude", "[ -s ~/.claude/.credentials.json ]", "claude", "BROWSER=/bin/false claude auth login", ""),
     "codex": ("Codex", "[ -s ~/.codex/auth.json ]", "codex", "codex login --device-auth </dev/null", "The page must say Codex."),
     "pi": ("Pi", "grep -qs openai ~/.pi/agent/auth.json", "pi", "bash -c " + shlex.quote(PI) + " </dev/null", "The page must say Codex: Pi uses the same sign-in."),
@@ -679,7 +681,10 @@ def by_code(m, which):
             if p.stdout in ready_now:
                 data = os.read(p.stdout.fileno(), 65536)
                 if not data:
-                    good = p.wait() == 0
+                    try:
+                        good = p.wait(10) == 0
+                    except subprocess.TimeoutExpired:
+                        good = False
                     return "in" if good else "not in" if code or sent else "no code"
                 text = (text + data.decode(errors="replace"))[-8000:]
             if which == "claude":
@@ -755,10 +760,23 @@ def by_code(m, which):
         p.stdout.close()
 
 
+def name_for_commits(m):
+    """Git there refuses to commit without a name: what it lacks is this computer's own."""
+    mine = [subprocess.run(["git", "config", "--global", k], capture_output=True, text=True).stdout.strip() for k in ("user.name", "user.email")]
+    if not all(mine):
+        return
+    r = subprocess.run(ssh(m, """for what in user.name user.email; do IFS= read -r mine
+[ -n "$(git config --global $what)" ] || { git config --global $what "$mine" && echo given; }; done"""), input="\n".join(mine) + "\n", capture_output=True, text=True, errors="replace")
+    if "given" in r.stdout.split():
+        say(f"{m['name']}: git there had no name for commits, and has the one of this computer now.")
+
+
 def signed_in(m, which):
     if ask(m, SIGN_INS[which][1]) is None:
         return False
     did(m, which)
+    if which == "github":
+        name_for_commits(m)
     return True
 
 
@@ -848,7 +866,7 @@ def office(m):
     if agent_above():
         say(f"{name}: an office is for a person to make, in a terminal of their own. An agent cannot add an office. There: new-machine office {name}")
         return False
-    if ask(m, "gh auth status --hostname github.com") is None:
+    if ask(m, SIGN_INS["github"][1]) is None:
         say(f"{name}: its office needs the GitHub sign-in first: new-machine sign-in {name} github")
         return False
     password = new_password(name)

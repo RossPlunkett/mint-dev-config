@@ -11,6 +11,7 @@ trap 'nm "$prog" close >/dev/null 2>&1 || true; rm -rf "${work:?}"' EXIT
 fail() { printf 'not ok - %s\n' "$1" >&2; [[ ! -f "$work/screen" ]] || sed 's/^/    /' "$work/screen" >&2; exit 1; }
 pass() { printf 'ok - %s\n' "$1"; }
 mkdir -p "$work/home" "$work/bin" "$work/there-bin"
+printf '[user]\n\tname = Some Body\n\temail = some@body.example\n' >"$work/home/.gitconfig"
 state="$work/home/.local/state/new-machine"
 stub() { printf '#!/usr/bin/env bash\n%s\n' "$3" >"$work/$1/$2"; chmod +x "$work/$1/$2"; }
 
@@ -38,7 +39,7 @@ for quiet in apt-get gsettings systemctl; do stub there-bin "$quiet" 'echo "$NAM
 stub there-bin hostname 'echo "$NAME"'
 stub there-bin dpkg 'echo amd64'
 stub there-bin cut '[[ "$*" != *ssh_host* ]] || { echo "ssh-ed25519 $(printf "%s%060d" "$NAME" 0)"; exit; }; exec /usr/bin/cut "$@"'
-stub there-bin git 'echo "$NAME git $*" >>"$WORK/calls"; to="${!#}"; mkdir -p "$to/.git" "$to/scripts" "$to/lib"; cp "$WORK/bootstrap" "$to/bootstrap.sh"
+stub there-bin git '[[ "$1" != config ]] || exec /usr/bin/git "$@"; echo "$NAME git $*" >>"$WORK/calls"; to="${!#}"; mkdir -p "$to/.git" "$to/scripts" "$to/lib"; cp "$WORK/bootstrap" "$to/bootstrap.sh"
 cp "$WORK/tailscale-step" "$to/scripts/install-tailscale.sh"'
 stub there-bin tailscale ':'
 cat >"$work/tailscale-step" <<'EOF'
@@ -283,6 +284,22 @@ pass 'an expired code: one offer of a new one, and with nobody there no other pa
 
 alone github && [[ "$(tail -n 1 "$work/screen")" == 'tc3: signed in to GitHub.' ]] || fail 'without a terminal:'
 grep -q '^tc3 gh auth setup-git' "$work/calls" || fail 'git does not use the sign-in'
+# Git there has a name for commits: this computer's where it had none, said without showing it.
+says 'git there had no name for commits'
+[[ "$(cat "$there/.gitconfig")" == "$(cat "$work/home/.gitconfig")" ]] || fail "git there has: $(cat "$there/.gitconfig")"
+! grep -rqE 'Some Body|some@body' "$work/ssh" "$work/screen" "$state" || fail 'the name for commits is on a command line, on the screen or in a log'
+printf '[user]\n\tname = Another\n\temail = another@body.example\n' | tee "$there/.gitconfig" >"$work/kept"
+alone github && cmp -s "$there/.gitconfig" "$work/kept" && [[ "$(cat "$work/screen")" != *'for commits'* ]] || fail 'it changes the name for commits that was there:'
+mv "$work/home/.gitconfig" "$work/mine"; unlink "$there/.gitconfig"
+alone github && [[ ! -s "$there/.gitconfig" && "$(cat "$work/screen")" != *'for commits'* ]] || fail 'with no name here either it does something:'
+mv "$work/mine" "$work/home/.gitconfig"
+# Before the settings are linked there, gh is already the one of this repository, which never waits for the keyring.
+unlink "$there/.gh"; unlink "$there/.local/bin"; mkdir -p "$there/.local/bin" "$there/.opencode/bin" "$there/mint-dev-config/dotfiles/local-bin"
+ln -s "$work/there-bin/"* "$there/.local/bin/"; mv "$there/.local/bin/gh" "$there/.opencode/bin/gh"
+printf '#!/bin/sh\necho "$NAME own gh $*" >>"$WORK/calls"; exec ~/.opencode/bin/gh "$@"\n' >"$there/mint-dev-config/dotfiles/local-bin/gh"; chmod +x "$there/mint-dev-config/dotfiles/local-bin/gh"
+alone github && [[ "$(readlink "$there/.local/bin/gh")" == "$there/mint-dev-config/dotfiles/local-bin/gh" ]] && grep -q '^tc3 own gh auth setup-git' "$work/calls" || fail 'git there would wait for the keyring:'
+pass 'GitHub without a terminal; git there gets a name for commits only when it has none, and the gh that never waits for the keyring'
+
 # No desktop here: no clipboard and no browser, and it says so.
 if ANSWERS='A new one?=n' at_terminal "$work/screen" env DISPLAY= "$prog" sign-in tc3 codex; then fail 'a code that nobody could paste counts:'; fi
 says 'There is no clipboard tool here'; says 'on the page that you open yourself, https://auth.openai.com/codex/device'
