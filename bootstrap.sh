@@ -61,7 +61,7 @@ Installation phases:
   - Tailscale APT repository
   - Google Chrome APT repository
   - Linux audio and JUCE build dependencies
-  - Low-latency audio: pipewire group (realtime), preempt=full threadirqs, performance CPU governor
+  - Low-latency audio: pipewire group (realtime), preempt=full threadirqs
   - Always on: no sleep or lid suspend, screen stays lit and unlocked
   - Dictation (7 and 8 on the number pad): speech to text on the processor, 0.8 GB, in memory only while used
   - The number pad for the Agent Office while Num Lock is on, where an office with voice is installed

@@ -126,18 +126,78 @@ HOME="$work/always-on" PATH="$stubs:$PATH" "$ROOT/scripts/install-battery-warn.s
 [[ ! -e "$work/always-on/.config/systemd/user/battery-warn.timer" ]] || fail 'battery-warn timer not removed'
 pass 'battery-warn thresholds, re-arm and installer'
 
-# The audio script must touch only the group, GRUB drop-in and governor unit, and undo them.
-calls="$work/audio-calls"
-for tool in sudo; do
-    printf '#!/usr/bin/env bash\nprintf "%s %%s\\n" "$*" >>"%s"\n[[ "$1" == cmp ]] && exit 1\nexit 0\n' "$tool" "$calls" >"$stubs/$tool"
-    chmod +x "$stubs/$tool"
+# The audio script must touch only the group and GRUB drop-in, undo them, and take the old full-speed unit away.
+# sudo is a stand-in: it changes files below $work and only notes every other call.
+calls="$work/audio-calls" audio_stubs="$work/audio-stubs" unit="$work/cpu-performance.service" cpu="$work/cpu"
+mkdir -p "$audio_stubs"
+cat >"$audio_stubs/sudo" <<'SH'
+#!/usr/bin/env bash
+printf 'sudo %s\n' "$*" >>"$AUDIO_CALLS"
+case "$1" in
+    cmp) exit 1 ;;
+    tee|rm) [[ "${!#}" != "$AUDIO_WORK"/* ]] || exec "$@" ;;
+    systemctl) [[ "$2 $DAEMON" != 'restart hands-back' ]] || printf 'powersave\n' | tee "$CPU_SYSFS"/cpu*/cpufreq/scaling_governor >/dev/null ;;
+esac
+exit 0
+SH
+printf '#!/usr/bin/env bash\n[[ "$DAEMON" != off ]]\n' >"$audio_stubs/systemctl"
+printf '#!/usr/bin/env bash\nexit 1\n' >"$audio_stubs/tailscale"
+chmod +x "$audio_stubs"/*
+# audio <power daemon: off, on or hands-back> [mode]
+audio() {
+    : >"$calls"
+    DAEMON="$1" AUDIO_CALLS="$calls" AUDIO_WORK="$work" AUDIO_GOVERNOR_UNIT="$unit" CPU_SYSFS="$cpu" PATH="$audio_stubs:$PATH" \
+        "$ROOT/scripts/install-audio.sh" "${@:2}" >"$work/audio-said" || fail "install-audio.sh $* fails"
+    [[ -z "$(sed 's/cpu-performance\.service//g' "$calls" | grep -E 'performance|powerprofilesctl')" ]] || fail 'audio script asks for full speed'
+    ! grep -Eq 'install .*cpu-performance|enable .*cpu-performance' "$calls" || fail 'audio script installs the full-speed unit'
+}
+# old_machine <driver> <governors on offer>: two cores at full speed, with the unit.
+old_machine() {
+    local core
+    : >"$unit"
+    for core in 0 1; do
+        mkdir -p "$cpu/cpu$core/cpufreq"
+        printf '%s\n' "$1" >"$cpu/cpu$core/cpufreq/scaling_driver"
+        printf '%s\n' "$2" >"$cpu/cpu$core/cpufreq/scaling_available_governors"
+        printf 'performance\n' >"$cpu/cpu$core/cpufreq/scaling_governor"
+    done
+}
+governors() { cat "$cpu"/cpu*/cpufreq/scaling_governor | paste -sd' '; }
+
+old_machine intel_pstate 'performance powersave'; rm "$unit"
+for mode in --enable --disable; do
+    audio on "$mode"
+    ! grep -Eq 'sudo systemctl|sudo tee|cpu-performance' "$calls" && [[ "$(governors)" == 'performance performance' ]] || fail "$mode touches the CPU of a machine without the unit"
 done
-PATH="$stubs:$PATH" "$ROOT/scripts/install-audio.sh" >/dev/null
+audio on
 grep -q 'sudo usermod -aG pipewire' "$calls" || fail 'pipewire group not added'
 grep -q 'grub.d/60-low-latency-audio.cfg' "$calls" && grep -q 'sudo update-grub' "$calls" || fail 'GRUB drop-in not installed'
-grep -q 'sudo systemctl enable --now cpu-performance.service' "$calls" || fail 'performance governor not enabled'
-PATH="$stubs:$PATH" "$ROOT/scripts/install-audio.sh" --disable >/dev/null
-grep -q 'sudo gpasswd -d' "$calls" && grep -q 'disable --now cpu-performance.service' "$calls" || fail 'audio settings not undone'
+for mode in --enable --disable; do
+    old_machine intel_pstate 'performance powersave'
+    audio off "$mode"
+    [[ "$(grep -E 'systemctl|rm .*cpu-performance' "$calls")" == "sudo systemctl disable --now cpu-performance.service
+sudo rm -f $unit
+sudo systemctl daemon-reload" && ! -e "$unit" ]] || fail "$mode does not remove the full-speed unit"
+    [[ "$(governors)" == 'powersave powersave' ]] || fail "$mode leaves the CPU at full speed"
+done
+grep -q 'sudo gpasswd -d' "$calls" && grep -q 'sudo rm -f /etc/default/grub.d/60-low-latency-audio.cfg' "$calls" || fail 'audio settings not undone'
+# The power daemon goes first; only what it leaves at full speed is written.
+old_machine intel_pstate 'performance powersave'; audio hands-back
+grep -q 'sudo systemctl restart power-profiles-daemon.service' "$calls" && ! grep -q 'sudo tee' "$calls" && [[ "$(governors)" == 'powersave powersave' ]] || fail 'governor not left to the power daemon'
+old_machine amd-pstate-epp 'performance powersave'; audio on
+grep -q 'sudo systemctl restart power-profiles-daemon.service' "$calls" && [[ "$(governors)" == 'powersave powersave' ]] || fail 'governor stays when the power daemon does not help'
+# Elsewhere "powersave" is the slowest speed: schedutil, or wait for the restart.
+old_machine intel_cpufreq 'performance schedutil powersave'; printf 'ondemand\n' >"$cpu/cpu1/cpufreq/scaling_governor"; audio off
+[[ "$(governors)" == 'schedutil ondemand' ]] || fail 'schedutil not chosen, or a core not at full speed changed'
+! grep -q 'until the next restart' "$work/audio-said" || fail 'asks for a restart that is not needed'
+old_machine acpi-cpufreq 'performance powersave'; audio off
+! grep -q 'sudo tee' "$calls" && grep -q 'until the next restart' "$work/audio-said" || fail 'a machine without a fitting governor is not left until the restart'
+# The doctor names the unit while it is there, and no longer asks for a governor.
+examine() { DAEMON=off AUDIO_GOVERNOR_UNIT="$unit" HOME="$home" PATH="$audio_stubs:$PATH" timeout -k 5s 60s "$ROOT/doctor.sh" 2>&1 || true; }
+: >"$unit"; examine >"$work/doctor-said"
+grep -q '^info cpu-performance.service .*scripts/install-audio.sh' "$work/doctor-said" || fail 'doctor does not name the full-speed unit'
+rm "$unit"; examine >"$work/doctor-said"
+grep -q 'pw-jack' "$work/doctor-said" && ! grep -Eqi 'cpu-performance|governor' "$work/doctor-said" || fail 'doctor still asks for a governor'
 cmdline="$(GRUB_CMDLINE_LINUX_DEFAULT='quiet splash threadirqs' sh -c '. "$1"; printf %s "$GRUB_CMDLINE_LINUX_DEFAULT"' _ "$ROOT/dotfiles/audio/60-low-latency-audio.cfg")"
 [[ "$cmdline" == 'quiet splash threadirqs preempt=full' ]] || fail "GRUB drop-in produced: $cmdline"
 pass 'audio script applies and undoes the low-latency layers'
