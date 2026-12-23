@@ -12,7 +12,7 @@ You were given the work, so you are its orchestrator: you plan it in slices, sta
 ## Slices
 
 - A slice is what one builder can finish and commit by itself, described in a handoff file in the repository (`temporary-handoffs/<topic>/<nn>-<slice>.md`), with what the slices share in one file beside them.
-- One to six slices that belong together make a card or a task. Even small work is one slice.
+- Two to five slices that belong together make a card or a task: put related small work together, so that two reviews are worth it. One slice alone only when it is a really big thing, or must go out at once.
 
 ## The order
 
