@@ -204,7 +204,7 @@ Bootstrap runs `scripts/install-earlyoom.sh`, which installs `earlyoom`, writes 
 ## Network: cable, Wi-Fi and the tailnet
 
 - **Cable and Wi-Fi at once.** `scripts/install-network.sh` (bootstrap runs it) lets each side answer only for its own address. Without it Linux lets the Wi-Fi answer for the cable's address, NetworkManager reports a conflict, and the cable carries nothing. It takes effect the next time the cable is plugged in.
-- **`ssh <machine>`** goes over Tailscale when that machine answers there, whatever network either is on (`dotfiles/ssh/tailnet.conf`, copied by `install-config.sh` and included last in `~/.ssh/config`). Otherwise the router's own name for a machine wins and leads to its ordinary SSH. Machines not on the tailnet are reached as before.
+- **`ssh <machine>`** goes over Tailscale when that machine answers there, whatever network either is on (`dotfiles/ssh/tailnet.conf`, copied by `install-config.sh` and included last in `~/.ssh/config`). Otherwise the router's own name for a machine wins and leads to its ordinary SSH. Machines not on the tailnet are reached as before. The keys of your machines come from Tailscale (`tailnet-host-keys`), so a new one is known at once and nobody has to confirm it.
 
 ## Low-battery warnings
 

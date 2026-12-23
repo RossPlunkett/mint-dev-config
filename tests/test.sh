@@ -149,6 +149,17 @@ through() { PATH="$tail_stub:$PATH" ssh -F "$ROOT/dotfiles/ssh/tailnet.conf" -G 
 [[ "$(through laptop)$(through github.com)" == 10 ]] || fail 'ssh by short name does not follow the tailnet'
 pass 'ssh reaches a tailnet machine over Tailscale and other hosts as before'
 
+# Tailscale's own name for a machine counts, not what a machine calls itself; another tailnet's machine and a stranger get nothing.
+cat >"$tail_stub/tailscale" <<'SH'
+#!/bin/sh
+echo '{"MagicDNSSuffix":"tail1.ts.net","Peer":{"a":{"HostName":"x","DNSName":"laptop.tail1.ts.net.","TailscaleIPs":["100.1.1.1"],"sshHostKeys":["ssh-ed25519 AAAAgood"]},
+"b":{"HostName":"laptop","DNSName":"other.tail1.ts.net.","sshHostKeys":["ssh-ed25519 AAAAself"]},"c":{"HostName":"laptop","DNSName":"laptop.tail2.ts.net.","sshHostKeys":["ssh-ed25519 AAAAshared"]}}}'
+SH
+keys() { PATH="$tail_stub:$PATH" "$ROOT/dotfiles/local-bin/tailnet-host-keys" "$1"; }
+[[ "$(keys laptop)" == 'laptop ssh-ed25519 AAAAgood' && "$(keys 100.1.1.1)" == '100.1.1.1 ssh-ed25519 AAAAgood' && -z "$(keys github.com)$(keys '')" ]] || fail 'host keys do not come from the tailnet'
+printf '#!/bin/sh\nexit 1\n' >"$tail_stub/tailscale"; [[ -z "$(keys laptop 2>&1)" ]] || fail 'tailnet-host-keys is loud without Tailscale'
+pass 'ssh knows a machine of the tailnet by the keys Tailscale vouches for'
+
 # The earlyoom script must install the recorded settings, restart the service, and undo it.
 calls="$work/earlyoom-calls"
 printf '#!/usr/bin/env bash\nprintf "sudo %%s\\n" "$*" >>"%s"\n[[ "$1" == cmp ]] && exit 1\n[[ "$1" == test ]] && exit 0\nexit 0\n' "$calls" >"$stubs/sudo"

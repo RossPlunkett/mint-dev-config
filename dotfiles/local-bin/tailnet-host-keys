@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+"""tailnet-host-keys <host>: the ssh keys of one of your own machines, as Tailscale vouches for them, for ssh's
+KnownHostsCommand (dotfiles/ssh/tailnet.conf). So a new machine is known everywhere at once, and nobody has to answer yes
+to a key they cannot check. Says nothing about any other host: ssh then asks as always."""
+import json, subprocess, sys
+
+host = (sys.argv[1] if len(sys.argv) == 2 else "").strip("[]").lower()
+try:
+    tailnet = json.loads(subprocess.run(["tailscale", "status", "--json"], capture_output=True, timeout=5).stdout)
+except (OSError, ValueError, subprocess.TimeoutExpired):
+    sys.exit(0)
+# The name that Tailscale gave, which only one machine has, never the one that a machine gives itself.
+suffix = "." + (tailnet.get("MagicDNSSuffix") or "-").lower()
+for peer in (tailnet.get("Peer") or {}).values():
+    full = (peer.get("DNSName") or "").rstrip(".").lower()
+    if full.endswith(suffix) and host in (full, full.removesuffix(suffix), *(peer.get("TailscaleIPs") or [])):
+        for key in peer.get("sshHostKeys") or []:
+            print(host, key)

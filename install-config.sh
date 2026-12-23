@@ -55,6 +55,7 @@ link_file "$ROOT/dotfiles/local-bin/session-idle" "$HOME/.local/bin/session-idle
 link_file "$ROOT/dotfiles/local-bin/voice-type" "$HOME/.local/bin/voice-type"
 link_file "$ROOT/dotfiles/local-bin/new-machine" "$HOME/.local/bin/new-machine"
 link_file "$ROOT/dotfiles/local-bin/num-lock" "$HOME/.local/bin/num-lock"
+link_file "$ROOT/dotfiles/local-bin/tailnet-host-keys" "$HOME/.local/bin/tailnet-host-keys"
 link_file "$ROOT/dotfiles/local-bin/voice-key" "$HOME/.local/bin/voice-key"
 link_file "$ROOT/dotfiles/local-bin/battery-warn" "$HOME/.local/bin/battery-warn"
 link_file "$ROOT/dotfiles/local-bin/office-open" "$HOME/.local/bin/office-open"
