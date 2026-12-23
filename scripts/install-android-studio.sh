@@ -11,7 +11,7 @@ page="$(curl -fsSL --retry 3 "$page_url")" || { printf 'Android Studio: Google'"
 url="$(grep -oE 'https://[^" ]*/ide-zips/[^" ]*-linux\.tar\.gz' <<<"$page" | head -1 || true)"
 name="${url##*/}"
 # The table has the file's name, its size and then its SHA-256.
-sum="$(tr '<>' '\n\n' <<<"$page" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | awk -v n="$name" 'n != "" && $0 == n {near=1} near && /^[0-9a-f]{64}$/ {print; exit}')"
+sum="$(tr '<>' '\n\n' <<<"$page" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | awk -v n="$name" 'n != "" && $0 == n {near=1} near && !told && /^[0-9a-f]{64}$/ {print; told=1}')"
 [[ -n "$url" && -n "$sum" ]] || { printf 'Android Studio: Google'"'"'s page looks different now; get it by hand from %s\n' "$page_url" >&2; exit 1; }
 version="$(basename "$(dirname "$url")")"
 if [[ "$(cat "$opt/android-studio/.installed" 2>/dev/null)" == "$version" ]]; then printf 'ok      Android Studio %s\n' "$version"; exit 0; fi

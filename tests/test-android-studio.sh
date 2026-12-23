@@ -10,6 +10,8 @@ make() { # version
     tar -czf "$work/ide-zips/$1/android-studio-x-linux.tar.gz" -C "$work/src" android-studio
     sum="$(sha256sum "$work/ide-zips/$1/android-studio-x-linux.tar.gz" | cut -d' ' -f1)"
     printf '<a href="https://example.test/ide-zips/%s/android-studio-x-linux.tar.gz">get</a><td>%064d</td><button>\n  android-studio-x-linux.tar.gz\n</button><td>1.6 GB</td><td>%s</td>' "$1" 0 "${2:-$sum}" >"$work/page"
+    # Google's page goes on for long after what is needed: reading must not stop at the first hit and fail by it.
+    head -c 3000000 /dev/zero | tr '\0' 'x' | fold -w 200 >>"$work/page"
 }
 mkdir -p "$work/bin" "$work/home"
 cat >"$work/bin/curl" <<STUB
