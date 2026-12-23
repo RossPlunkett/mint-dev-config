@@ -57,12 +57,8 @@ else
     printf 'MISS low-latency kernel options (scripts/install-audio.sh)\n'
     failures=$((failures + 1))
 fi
-governor="$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null)"
-if [[ -z "$governor" || "$governor" == performance ]]; then
-    printf 'ok   CPU governor %s\n' "${governor:-n/a (no cpufreq)}"
-else
-    printf 'MISS performance CPU governor, have %s (scripts/install-audio.sh)\n' "$governor"
-    failures=$((failures + 1))
+if [[ -e "${AUDIO_GOVERNOR_UNIT:-/etc/systemd/system/cpu-performance.service}" ]]; then
+    printf 'info cpu-performance.service from an earlier version is still here; scripts/install-audio.sh removes it\n'
 fi
 check_command pw-jack
 

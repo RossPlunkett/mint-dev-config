@@ -191,11 +191,12 @@ With Num Lock on, the number pad belongs to the Agent Office, in every program: 
 
 ## Low-latency audio
 
-Bootstrap runs `scripts/install-audio.sh` so the Ross-o-Fone native host gets low latency out of the box. It does three things:
+Bootstrap runs `scripts/install-audio.sh` so the Ross-o-Fone native host gets low latency out of the box. It does two things:
 
 - adds you to the `pipewire` group, which PipeWire's own `limits.d` file grants realtime priority 95 and locked memory;
-- installs a GRUB drop-in, `/etc/default/grub.d/60-low-latency-audio.cfg`, that boots the kernel with `preempt=full threadirqs`;
-- enables `cpu-performance.service`, which sets the **performance** CPU governor at boot so the CPU does not clock down in the middle of an audio buffer. This costs battery life on laptops. The unit writes the governor directly because, on the X230 (`intel_pstate` in passive mode, no HWP), power-profiles-daemon's performance profile changes nothing.
+- installs a GRUB drop-in, `/etc/default/grub.d/60-low-latency-audio.cfg`, that boots the kernel with `preempt=full threadirqs`.
+
+It leaves the CPU's speed alone, because a CPU at full speed turns the fans up over the music. Earlier versions kept it there with `cpu-performance.service`. Where that unit is still installed, `./doctor.sh` says so, and running `scripts/install-audio.sh` once removes it and gives the CPU's speed back to the system.
 
 Log out to get realtime priority and reboot for the kernel options. `./doctor.sh` shows anything still pending. Undo everything with `./scripts/install-audio.sh --disable`.
 
