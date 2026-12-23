@@ -32,6 +32,11 @@ for a; do case "$a" in HostName=*) at="${a#*=}" ;; HostKeyAlias=*) alias="${a#*=
     { echo 'Host key verification failed.' >&2; exit 255; }
 [[ ! -e "$work/$name/refuses" ]] || { printf 'Permission denied\033]0;x\007 (publickey).\n' >&2; exit 255; }
 [[ ! -e "$work/$name/waits" ]] || sleep 2
+# Tailscale SSH in check mode: a banner with where to confirm, which ssh shows only from LogLevel INFO on; then it waits for that.
+if [[ -e "$work/$name/checks" ]]; then
+    [[ " $* " =~ \ LogLevel=(QUIET|FATAL|ERROR)\  ]] || printf '# Tailscale SSH requires an additional check.\n# To authenticate, visit: https://login.tailscale.com/a/l1234\n' >&2
+    while [[ ! -e "$work/$name/confirmed" ]]; do sleep 0.1; done
+fi
 [[ ! -e "$work/$name/noisy" ]] || head -c 30000000 /dev/zero >&2
 [[ ! -e "$work/$name/bin" ]] || path="$work/$name/bin"
 echo 'a greeting from its bashrc'
@@ -154,6 +159,11 @@ if clip to all </dev/null >"$got" 2>&1; then fail 'all: one without a desktop is
 ((SECONDS < 5)) || fail 'one after the other'
 grep -q '^oak: the text is on' "$got" && grep -q '^elm: the text is on' "$got" && grep -q '^fir: nobody' "$got" || fail "all: $(cat "$got")"
 rm "$work/oak/waits" "$work/elm/waits" "$work/fir/waits"
+holds :42; : >"$work/elm/checks"; clip to elm </dev/null >"$got" 2>"$got.err" & asking=$!
+for _ in $(seq 100); do grep -q 'login.tailscale.com/a/l1234' "$got.err" && break; sleep 0.1; done
+grep -q '^clip: elm: .*https://login.tailscale.com/a/l1234$' "$got.err" || fail "Tailscale's check is not shown while it waits: $(cat "$got.err")"
+: >"$work/elm/confirmed"; wait "$asking" || fail "confirmed in Tailscale, and still: $(cat "$got.err")"
+same "$text" "$(board :42 UTF8_STRING)" 'after the check'; rm "$work/elm/checks" "$work/elm/confirmed"
 pass 'a machine that is off, closed, without a desktop or without xclip is named, and the others get it'
 
 before="$(grep -c '^ssh' "$log")"

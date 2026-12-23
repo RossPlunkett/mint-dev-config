@@ -187,9 +187,10 @@ def tailnet():
 
 def ssh(name, address):
     # Always over Tailscale, to the very machine in its list, with the ssh key that Tailscale vouches for (tailnet-host-keys).
-    # Nothing is forwarded: with X11 forwarded, "its" clipboard would be this one.
+    # Nothing is forwarded: with X11 forwarded, "its" clipboard would be this one. LogLevel INFO, for ssh to pass on
+    # banners: Tailscale SSH's check says in one where to confirm.
     keys = os.path.join(os.path.dirname(os.path.realpath(__file__)), "tailnet-host-keys")
-    options = ("BatchMode=yes", "ConnectTimeout=6", "ServerAliveInterval=5", "ServerAliveCountMax=3", "LogLevel=ERROR",
+    options = ("BatchMode=yes", "ConnectTimeout=6", "ServerAliveInterval=5", "ServerAliveCountMax=3", "LogLevel=INFO",
                f"HostName={address}", f"HostKeyAlias={name}", "ProxyCommand=tailscale nc %h %p", "StrictHostKeyChecking=yes",
                f'KnownHostsCommand="{keys}" %H',
                "ControlMaster=no", "ControlPath=none", "ClearAllForwardings=yes", "RemoteCommand=none", "PermitLocalCommand=no")
@@ -211,11 +212,16 @@ def beside(action, name=None, address=None, kind="", data=b"", patience=20):
     if name:
         command = [*ssh(name, address), shlex.join(command)]
     late = []
-    said = [b""]
+    said, asked = [b""], []
     def listen():
         # Only the end of what it says on its errors: it could say without end.
         while chunk := p.stderr.read1(65536):
             said[0] = (said[0] + chunk)[-5000:]
+            # Tailscale SSH waits until the person confirms there that it is them: they have to be told where, now.
+            for url in re.findall(rb"(https://login\.tailscale\.com/[!-~]+)\s", said[0]):
+                if url not in asked:
+                    asked.append(url)
+                    print(f"clip: {name}: Tailscale waits for you to confirm that it is you: {url.decode()}", file=sys.stderr, flush=True)
     with memory(f"{kind} {len(data)}\n".encode() + data if data else b"") as into:
         p = subprocess.Popen(command, stdin=into, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         listener = threading.Thread(target=listen, daemon=True)
@@ -229,7 +235,7 @@ def beside(action, name=None, address=None, kind="", data=b"", patience=20):
         listener.join(2)
         why = plain(said[0].decode(errors="replace")).strip().splitlines()
     if late:
-        raise Failed("it does not answer")
+        raise Failed(f"Tailscale is still waiting for you to confirm at {asked[-1].decode()}; then try again" if asked else "it does not answer")
     head = re.search(rb"(?:^|\n)" + mark.encode() + rb" ([a-z]+) (text|image|-) (\d{1,9})\n", out)
     if not head:
         raise Failed(f"ssh does not get in: {why[-1][:200]}" if name and code == 255 and why else
