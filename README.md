@@ -210,7 +210,6 @@ Bootstrap runs `scripts/install-background.sh`, so that a build, an agent or a c
 - **`background.slice`** has a weight of 20 for processor and disk, where everything else has 100. It is a weight, not a limit: a build alone still gets the whole machine.
 - **In a terminal**, `cmake`, `ninja`, `make` and `cargo` go through it by themselves; `command cmake` gets around it. Scripts are left alone, and so is `npm`, which also starts the programs that play. Never put the browser there: the Ross-o-Fone page plays notes.
 - **Agents in tmux:** start the session with `quiet-run tmux new -s offsite`, and all that runs in it steps back. A tmux server that is already running keeps its place, whatever starts the next session.
-
 Two limits. The weight of 20 counts against the user's own services, such as PipeWire and GNOME Terminal. What i3 or bspwm starts itself, such as kitty and the programs typed there, is in the login session, which shares the processor evenly with all those services together. And disk weight needs a system setting, `/etc/systemd/system/user@.service.d/60-mint-dev-config-delegate.conf`, which counts after the next restart, and a disk that goes by weights (the `bfq` scheduler or `io.cost`). Without them the processor's weight works alone. `./doctor.sh` shows both the slice and the disk weight.
 
 Undo everything with `./scripts/install-background.sh --disable`.
@@ -295,7 +294,7 @@ Pull and rerun bootstrap to apply selected tools and configuration. Existing pro
 ./tests/test.sh
 ./tests/test-pi.sh
 node tests/test-pi-extensions.mjs  # requires installed Pi peers; no model calls
-bash -n bootstrap.sh doctor.sh install-config.sh lib/*.sh scripts/*.sh tests/test.sh
+for f in bootstrap.sh doctor.sh install-config.sh lib/*.sh scripts/*.sh tests/test.sh; do bash -n "$f"; done
 ./scripts/secret-scan.sh
 ```
 
