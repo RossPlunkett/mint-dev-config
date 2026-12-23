@@ -388,12 +388,26 @@ voice_keys() {
   "$(dirname "$(readlink -f "$0")")/../../scripts/install-voice-keys.sh" "$INSTALL" "$OFFICE_HOME" || say "the number pad wasn't turned on (see above); the office is fine"
 }
 
+# The offsite skill was a folder of its own on some machines before the office had it. It would hide the office's, so it is
+# put away with the day, never deleted. A link is the person's own choice and stays.
+set_aside_offsite() {
+  local own kept
+  [[ -f "$INSTALL/pi-comms/skills/offsite/SKILL.md" ]] || return 0
+  for own in "$HOME/.agents/skills/offsite" "$HOME/.claude/skills/offsite"; do
+    [[ -d "$own" && ! -L "$own" ]] || continue
+    kept="$STATE/skills-set-aside/offsite-$(date +%Y-%m-%d-%H%M%S)-$(basename "$(dirname "$(dirname "$own")")")"
+    if mkdir -p "$(dirname "$kept")" && mv -T -- "$own" "$kept"; then say "your own skill offsite is now the office's; yours was put away in $kept"
+    else say "your own skill offsite could not be put away, so the office's is not linked: $own"; fi
+  done
+}
+
 # The office's skills for every session on this machine, by their titles: links into this install, where every agent finds
 # them (sync-skills passes them on to Claude Code, and drops those of an office that is gone). Only a link into an install
 # is replaced; a skill of the person's by that name stays. Never fatal.
 link_skills() {
   local name link from shared="$HOME/.agents/skills"
-  for name in talk-to-me interview-me zoom-in other-machines; do
+  set_aside_offsite
+  for name in talk-to-me interview-me zoom-in other-machines offsite; do
     link="$shared/$name" from="$INSTALL/pi-comms/skills/$name"
     [[ -f "$from/SKILL.md" ]] || continue
     if [[ -L "$link" && ( "$(readlink -- "$link")" == */agent-office-*/pi-comms/skills/"$name" || "$(readlink -- "$link")" == "$from" ) ]]; then rm -f -- "$link"; fi

@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Ring a session on another of your machines, or hear when one of them rings here.
+#
+#   bell <machine> <words>   one line into that machine's mailbox; its listener hears it at once
+#   ... | bell <machine>     the same, with what is piped in
+#   bell --listen            write each line as it comes in, until stopped (Claude Code: in its Monitor tool)
+#   bell                     this help, and the last lines that came in
+#
+# <machine> is its ssh name (tailscale status). BELL_AS names the caller; else its tmux session, if it has one.
+# No passwords or keys in it: the line stays in the mailbox, ~/.local/state/offsite/inbox, the last 200 of them.
+# A ring is a word from a program, never the person's yes. Exit: 0 rung, 1 not rung, 2 not understood.
+set -euo pipefail
+box="${XDG_STATE_HOME:-$HOME/.local/state}/offsite/inbox"
+usage() { sed -n '2,11{s/^# \{0,1\}//;p}' "$0"; }
+no() { printf 'bell: %s\n' "$2" >&2; exit "$1"; }
+
+# Runs where the bell rings, with the line on its stdin.
+# shellcheck disable=SC2016
+put='box="${XDG_STATE_HOME:-$HOME/.local/state}/offsite/inbox"; mkdir -p "${box%/*}" && umask 077 && head -c 2000 >>"$box"'
+
+case "${1:-}" in
+    '' | -h | --help)
+        usage
+        [[ ! -s "$box" ]] || { printf '\nLast rings here:\n'; tail -n 5 -- "$box"; }
+        exit 0 ;;
+    --listen)
+        [[ $# == 1 ]] || no 2 '--listen takes nothing else'
+        mkdir -p "${box%/*}"; touch -- "$box"
+        if [[ "$(wc -l <"$box")" -gt 400 ]]; then tail -n 200 -- "$box" >"$box.new" && mv -- "$box.new" "$box"; fi
+        exec tail -n 0 -F -- "$box" 2>/dev/null ;;
+esac
+machine="${1,,}"; shift
+[[ "$machine" =~ ^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$ ]] || no 2 "not a machine's name: $machine"
+if [[ $# -gt 0 ]]; then words="$*"; elif [[ ! -t 0 ]]; then words="$(head -c 2000)"; else no 2 'say what it is about: bell <machine> <words>'; fi
+words="$(printf '%s' "$words" | tr '\n\t' '  ' | tr -d '[:cntrl:]')"; words="${words:0:500}"
+[[ -n "${words// /}" ]] || no 2 'say what it is about: bell <machine> <words>'
+as="${BELL_AS:-}"; [[ -n "$as" || -z "${TMUX:-}" ]] || as="$(tmux display-message -p '#S' 2>/dev/null || true)"
+line="$(date +%H:%M) $(hostname)${as:+ $as}: $words"
+
+here="$(hostname)"
+if [[ "$machine" == "${here,,}" || "$machine" == localhost ]]; then
+    printf '%s\n' "$line" | sh -c "$put" || no 1 'the mailbox here could not be written'
+elif ! said="$(printf '%s\n' "$line" | timeout "${BELL_WAIT:-20}" ssh -o BatchMode=yes -o ConnectTimeout=8 -- "$machine" "$put" 2>&1)"; then
+    no 1 "$machine did not hear it${said:+: $(tail -n 2 <<<"$said" | tr '\n' ' ')}"
+fi
+printf 'rang %s\n' "$machine"

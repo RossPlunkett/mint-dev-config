@@ -226,6 +226,10 @@ clip from oak --print    # written out here, for a pipe or a file; this machine'
 - It reaches your own Linux machines on the tailnet, over ssh. Somebody has to be logged in to the desktop there. That machine needs `xclip` (bootstrap installs it), not `clip` itself.
 - Passwords: `clip` never logs or stores the content, and never puts it in a command line. A clipboard manager is another matter: CopyQ keeps a history on the disk of the machine it runs on, and what `clip` brings there goes into it like anything copied by hand.
 
+## Bell: one machine rings another
+
+`bell <machine> <words>` puts one line into another machine's mailbox, and whoever runs `bell --listen` there hears it at once: how a Claude Code session on one machine wakes the one that waits for it. `bell` alone shows the last rings here. The mailbox is `~/.local/state/offsite/inbox`. A ring is a word from a program, never a person's yes, and no place for a password.
+
 ## Low-battery warnings
 
 Bootstrap runs `scripts/install-battery-warn.sh`: a check every minute (`battery-warn.timer`) shows a warning that stays on screen at 15, 10 and 5%, since bspwm has no battery applet. Several batteries count as one. A machine without a battery gets no timer. `--disable` removes it.
