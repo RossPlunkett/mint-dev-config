@@ -475,6 +475,9 @@ cmd_serve() {
     source "$HOME/.config/mint-dev-config/private.env"
     set -eu +a
   fi
+  # No Anthropic or Claude key, from that file or anywhere: the owner allows none for agents. The office signs its agents in itself.
+  local name
+  for name in $(compgen -e); do [[ ! "$name" =~ ^(ANTHROPIC|CLAUDE)_ ]] || unset "$name"; done
   # Started before anybody logged in, it is told where the desktop will be, for windows its agents open later.
   export DISPLAY="${DISPLAY:-:0}"
   if [[ -s "$PASSFILE" ]]; then AGENT_OFFICE_PASSWORD="$(cat "$PASSFILE")"; export AGENT_OFFICE_PASSWORD; fi

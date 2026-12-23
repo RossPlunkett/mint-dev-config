@@ -110,6 +110,14 @@ mkdir -p "$x230/dist/server/server" && touch "$x230/dist/server/server/tailnet-l
 AGENT_OFFICE_UNLOCKED=1 AGENT_OFFICE_MACHINE=x230 timeout 2 "$prog" serve >/dev/null 2>&1 || true
 [[ "$(cat "$work/args")" == *' --host 127.0.0.1 '* ]] || fail "an unlocked office is open to the tailnet: $(cat "$work/args")"
 ! grep -q voice "$work/calls" || fail 'an office that hosts no voices touched them'
+# The person's own keys come with every start, but no Anthropic or Claude one: the owner allows none for agents.
+mkdir -p "$HOME/.config/mint-dev-config"
+printf 'OPENROUTER_API_KEY=or-kept\nANTHROPIC_API_KEY=sk-ant-x\nexport ANTHROPIC_BASE_URL=http://x\nCLAUDE_CODE_OAUTH_TOKEN=t\n' \
+    >"$HOME/.config/mint-dev-config/private.env"
+ANTHROPIC_AUTH_TOKEN=from-outside AGENT_OFFICE_MACHINE=x230 timeout 2 "$prog" serve >/dev/null 2>&1 || true
+grep -qxF OPENROUTER_API_KEY=or-kept "$work/env" || fail 'the office does not get the keys in private.env'
+! grep -qE '^(ANTHROPIC|CLAUDE)_' "$work/env" || fail "an Anthropic or Claude key reaches the office: $(grep -E '^(ANTHROPIC|CLAUDE)_' "$work/env" | cut -d= -f1)"
+rm "$HOME/.config/mint-dev-config/private.env"
 pass 'the office runs under systemd as masterpad, with its password, never unlocked'
 
 # Between two crashes there is no office process, but systemd is about to start one again.
