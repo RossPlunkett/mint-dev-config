@@ -225,7 +225,9 @@ background() { : >"$calls"; HOME="$quiet_home" USER_DELEGATE_CONF="$delegate" PA
 everything() { (cd "$work" && find quiet-home etc \( -type f -printf '%p ' -exec cat {} \; \) -o -printf '%p %l\n' | sort); }
 printf '[Slice]\nCPUWeight=70\n' >"$quiet_home/.config/systemd/user/background.slice"
 untouched="$(everything)"
-background --enable; background --enable
+# The first time from another checkout: its link is no file of the person's own.
+ln -s "$ROOT" "$work/other-checkout"
+ROOT="$work/other-checkout" background --enable; background --enable; background --enable
 cmp "$ROOT/dotfiles/systemd/background.slice" "$quiet_home/.config/systemd/user/background.slice" || fail 'background.slice not installed'
 [[ "$(readlink -f "$quiet_home/.local/bin/quiet-run")" == "$ROOT/dotfiles/local-bin/quiet-run" ]] || fail 'quiet-run not linked'
 cmp "$ROOT/dotfiles/systemd/user-delegate.conf" "$delegate" || fail 'disk weight not handed down'
@@ -268,7 +270,8 @@ for tool in cmake ninja make cargo; do
     printf '#!/usr/bin/env bash\nprintf "%%s %%s <%%s>\\n" "${0##*/}" "$(nice)" "$*"\n' >"$quiet_home/.local/bin/$tool"
     chmod +x "$quiet_home/.local/bin/$tool"
 done
-typed() { HOME="$quiet_home" SAID="$work/typed" PATH="$quiet_stubs:$PATH" bash --noprofile --rcfile "$ROOT/dotfiles/bashrc" -ic "{ $1; } >\"\$SAID\"" >/dev/null 2>&1 || true; cat "$work/typed"; }
+# Not the caller's PATH: it may hold a quiet-run that is really installed.
+typed() { HOME="$quiet_home" SAID="$work/typed" PATH="$quiet_stubs:/usr/bin:/bin" bash --noprofile --rcfile "$ROOT/dotfiles/bashrc" -ic "{ $1; } >\"\$SAID\"" >/dev/null 2>&1 || true; cat "$work/typed"; }
 [[ "$(typed 'cmake "a  b"; ninja; make; cargo')" == "cmake $ten <a  b>
 ninja $ten <>
 make $ten <>

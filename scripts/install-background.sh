@@ -10,15 +10,16 @@ slice_link="$HOME/.config/systemd/user/background.slice"
 # Comes from outside only in the tests.
 delegate_conf="${USER_DELEGATE_CONF:-/etc/systemd/system/user@.service.d/60-mint-dev-config-delegate.conf}"
 
+# A link from any checkout of this repository is ours.
+ours() { [[ "$(readlink "$2")" == */"${1#"$ROOT"/}" ]]; }
 # A file of the person's own at that place is kept beside it, and comes back with --disable.
 put() {
-    [[ "$(readlink "$2")" != "$1" ]] || return 0
     mkdir -p "$(dirname "$2")"
-    [[ ! -e "$2" && ! -L "$2" ]] || mv "$2" "$2.before-quiet-run"
-    ln -s "$1" "$2"
+    if ! ours "$@" && [[ -e "$2" || -L "$2" ]]; then mv --backup=numbered "$2" "$2.before-quiet-run"; fi
+    ln -sfn "$1" "$2"
 }
 take_away() {
-    [[ "$(readlink "$2")" == "$1" ]] || return 0
+    ours "$@" || return 0
     rm "$2"
     [[ ! -e "$2.before-quiet-run" && ! -L "$2.before-quiet-run" ]] || mv "$2.before-quiet-run" "$2"
 }
