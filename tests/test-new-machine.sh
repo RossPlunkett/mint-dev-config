@@ -55,7 +55,7 @@ case "$1 $2" in "auth status") [[ -e ~/.gh ]] ;; "auth login") read -r -p "Press
 stub there-bin claude 'xdg-open "https://claude.ai/oauth?for=$NAME"; read -r -p "Paste code: " code; mkdir -p ~/.claude; echo "$code" >~/.claude/.credentials.json'
 stub there-bin codex 'xdg-open https://auth.openai.com/x; mkdir -p ~/.codex; echo 1 >~/.codex/auth.json'
 stub there-bin pi 'read -r -p "pi> " _; mkdir -p ~/.pi/agent; echo openai >~/.pi/agent/auth.json'
-stub there-bin agent-office 'echo "$NAME agent-office $*" >>"$WORK/calls"; cat >~/given; echo building; echo "The office $NAME is running."; echo "  On this computer: http://localhost:5100/"'
+stub there-bin agent-office 'echo "$NAME agent-office $*" >>"$WORK/calls"; cat >~/given; echo "==> Cloning https://github.com/someone/office.git"; echo building; echo "The office $NAME is running."; echo "  On this computer: http://localhost:5100/"'
 computer() { mkdir -p "$work/there/$1/.local" "$work/there/$1/apt/archives" "$work/there/$1/etc/apt/apt.conf.d" "$work/there/$1/etc/systemd/system"; ln -s "$work/there-bin" "$work/there/$1/.local/bin"; }
 
 digits() { python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print("{}/{}".format(d["port"], d["digits"]))' "$state/door.json"; }
@@ -156,6 +156,7 @@ done
 [[ "$(cat "$keys")" == 'ssh-ed25519 AAAA mine' ]] || fail 'its own key is gone'
 [[ "$(grep -c 'github.com/login/device' "$work/pages")" == 2 ]] || fail 'the second GitHub sign-in opened no page'
 ! grep -q evil "$work/pages" || fail 'any page is opened'
+! grep -q office.git "$work/pages" || fail 'a page that the office setup only names is opened'
 grep -q 'insecure-storage' "$work/calls" || fail 'the GitHub sign-in is not kept for an office that starts at boot'
 grep -q '^tc1 bootstrap with $' "$work/calls" && grep -q '^tc2 bootstrap with one.deb $' "$work/calls" || fail "the packages: $(grep bootstrap "$work/calls")"
 ! grep -rq 'long enough' "$work/calls" "$work/ssh" "$work/screen" "$state" || fail 'the password is on a command line, on the screen or in a log'

@@ -335,8 +335,8 @@ def open_page(url, opened):
         subprocess.Popen(["xdg-open", url], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def do(m, command, given=None, shown=None):
-    """Runs it there with its output in the log here; what it asks to open is opened here. Its status."""
+def do(m, command, given=None, shown=None, pages=False):
+    """Runs it there with its output in the log here; with pages, what it asks to open is opened here. Its status."""
     with open(LOGS / f"{m['name']}.log", "a") as log:
         os.chmod(log.name, 0o600)
         log.write(f"--- {time.strftime('%H:%M:%S')} {command.strip().splitlines()[0][:100]}\n")
@@ -346,10 +346,10 @@ def do(m, command, given=None, shown=None):
             p.stdin.close()
         except BrokenPipeError:
             pass
-        pages = set()
+        opened = set()
         for line in p.stdout:
-            for url in re.findall(r"https://[^\s\x00-\x1f\"'<>]+", line):
-                open_page(url.rstrip(".,)"), pages)
+            for url in re.findall(r"https://[^\s\x00-\x1f\"'<>]+", line) if pages else ():
+                open_page(url.rstrip(".,)"), opened)
             log.write(plain(line))
             log.flush()
             if shown:
@@ -418,7 +418,7 @@ def by_itself(m):
             # Before the rest, so that it is reached from everywhere from now on.
             code = do(m, "cd ~/mint-dev-config && { command -v tailscale >/dev/null || { set -e; ROOT=$PWD; manifest_items() { :; }; . lib/release.sh; . lib/install.sh; setup_apt_repositories; "
                       "sudo apt-get update -qq; sudo apt-get install -y -qq tailscale; }; } && timeout 1800 scripts/install-tailscale.sh",
-                      shown=lambda l: tell(l.strip()) if "https://login.tailscale.com/" in l or "key expiry" in l else None)
+                      shown=lambda l: tell(l.strip()) if "https://login.tailscale.com/" in l or "key expiry" in l else None, pages=True)
         if code:
             tell("Tailscale is not on yet. The rest goes on; new-machine tries it again next time.")
         else:
