@@ -554,8 +554,32 @@ def new_password(name):
     return None
 
 
+def agent_above():
+    """Whether an agent started this, as agent-office setup tells it: over ssh that one sees no agent above it."""
+    marks = re.compile(rb"(?:^|\0)(AGENT_OFFICE_(WORKER_ID|HOOK_TOKEN|HOOK_URL|OWNER_TOKEN)|CLAUDECODE|CODEX_THREAD_ID|CODEX_SANDBOX|OPENCODE|OMPCODE|PI_CODING_AGENT)=")
+    pid = os.getpid()
+    while pid > 1:
+        try:
+            if marks.search(pathlib.Path(f"/proc/{pid}/environ").read_bytes()):
+                return True
+        except OSError:
+            pass
+        try:
+            status = pathlib.Path(f"/proc/{pid}/status").read_text()
+        except OSError:
+            return False
+        if re.search(r"^Name:\s*(claude|codex|opencode|omp|pi)$", status, re.M):
+            return True
+        pid = int(re.search(r"^PPid:\s*(\d+)", status, re.M)[1])
+    return False
+
+
 def office(m):
     name = m["name"]
+    # Adding an office to the list of offices is the person's act.
+    if agent_above():
+        say(f"{name}: an office is for a person to make, in a terminal of their own. An agent cannot add an office. There: new-machine office {name}")
+        return False
     if ask(m, "gh auth status --hostname github.com") is None:
         say(f"{name}: its office needs the GitHub sign-in first: new-machine sign-in {name} github")
         return False

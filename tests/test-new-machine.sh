@@ -177,6 +177,9 @@ go $'tc3: sign in to GitHub?=n\ntc3: sign in to Claude?=\nPaste code:=c\ntc3: si
 says 'not done yet: github, office'; says 'STILL OPEN'
 ANSWERS='Press Enter to open:=' at_terminal "$work/screen" "$prog" sign-in tc3 github || fail 'sign-in later:'
 [[ -e "$work/there/tc3/.gh" ]] || fail 'sign-in later signs in to nothing:'
+: >"$work/calls"
+at_terminal "$work/screen" env CLAUDECODE=1 "$prog" office tc3 && fail 'an agent made an office'
+says 'An agent cannot add an office'; ! grep -q agent-office "$work/calls" || fail 'an agent made an office'
 touch "$work/there/tc3/away"
 if nm "$prog" finish tc3 >"$work/out"; then fail 'a computer that is away counts as closed'; fi
 grep -q 'closes by itself' "$work/out" && [[ "$(nm "$prog" status)" == *'STILL OPEN'*'does not answer now'* ]] || fail 'it does not say that a computer is still open'
