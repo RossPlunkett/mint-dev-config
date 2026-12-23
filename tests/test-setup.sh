@@ -37,10 +37,10 @@ case "$1 $2" in
     "repo view") cat "$WORK/hub/${3#*/}" 2>/dev/null ;;
     *) false ;;
 esac'
-stub npm 'if [[ "$1" == run ]]; then [[ ! -e "$WORK/lid" ]] || mv "$WORK/lid" "$WORK/lapsed"; mkdir -p dist/server/server/intake; touch dist/server/server/intake/adopt.js dist/server/server/{cli,join,install-cli,tailnet-listener}.js; fi'
+stub npm 'if [[ "$1" == run ]]; then [[ ! -e "$WORK/lid" ]] || rm "$WORK/lid" "$WORK/approved"; mkdir -p dist/server/server/intake; touch dist/server/server/intake/adopt.js dist/server/server/{cli,join,install-cli,tailnet-listener}.js; fi'
 stub sudo 'case "$1" in
-    -n) [[ ! -e "$WORK/lapsed" ]] ;;
-    -v) read -r -s -p "[sudo] password: " _ </dev/tty; rm -f "$WORK/lapsed" ;;
+    -n) [[ -e "$WORK/approved" ]] ;;
+    -v) read -r -s -p "[sudo] password: " _ </dev/tty; touch "$WORK/approved" ;;
     *) "$@" ;;
 esac'
 stub hostname 'echo Attic.lan'
@@ -256,6 +256,26 @@ done
 unset MARK
 [[ "$(offices)" == 'x230 studio' && ! -s "$WORK/calls" ]] || fail 'an agent changed something'
 pass 'an agent cannot run it'
+
+# ---- from another computer (new-machine) --------------------------------------------------------------------------
+answered() { # nobody at the terminal: the answers on standard input
+    rm -f "$WORK/screen" "$WORK/screen.status"
+    env -i HOME="$WORK/home" PATH="$bin:/usr/bin:/bin" TERM=dumb WORK="$WORK" GIT_CONFIG_NOSYSTEM=1 REAL_NODE="$REAL_NODE" OFFICE_CHECKOUT="$OFFICE_CHECKOUT" \
+        AGENT_OFFICE_REPO="$WORK/hub/office" AGENT_OFFICE_LINK_WAIT=0 GIVEN="$1" \
+        python3 "$ROOT/tests/at-terminal.py" "$WORK/screen" bash -c 'set -o pipefail; printf "%s\n" "$GIVEN" | "$0" setup --answers 2>&1 | cat' "$prog"
+}
+machine; touch "$WORK/github" "$WORK/approved"
+answered $'name=attic\npassword=long enough' || fail 'answers on standard input:'
+works 'answers on standard input'
+[[ "$(cat "$WORK/home/.agent-office-attic/password")" == 'long enough' ]] && ! grep -q 'long enough' "$WORK/screen" "$WORK/calls" || fail 'the password is not kept, or shown'
+! grep -q '^sudo -v' "$WORK/calls" || fail 'it asks for a password that this computer does not need'
+machine; touch "$WORK/approved"
+answered $'name=attic\npassword=long enough' && fail 'it went on without GitHub'
+[[ "$(cat "$WORK/screen.status")" == 3 ]] || fail 'without GitHub it does not say that a person is needed:'
+machine; touch "$WORK/github" "$WORK/approved"
+answered $'name=x230\npassword=long enough' && fail 'it took a name that is taken'
+[[ "$(cat "$WORK/screen.status")" == 3 ]] || fail 'for a name that is taken it does not say that a person is needed:'; says 'x230 is taken'
+pass 'with its answers given it asks nothing, and ends where only a person can go on'
 
 # ---- a computer installed again, and offices that are gone ------------------------------------------------------
 listed() { # an office in the list already: name, port, Tailscale peer (none, off or on)

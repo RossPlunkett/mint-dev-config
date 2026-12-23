@@ -1,0 +1,801 @@
+#!/usr/bin/env python3
+"""Sets up a new computer from this one: one short line is typed there, and the rest is done from here.
+
+  new-machine                    open the door, show the line to type, and set up every computer that comes in.
+                                 Stopped anywhere and typed again, it goes on
+  new-machine status             which computers came in, how far each is, and which are still open
+  new-machine sign-in <name> [github|claude|codex|pi]    the sign-ins that were skipped
+  new-machine office <name>      its Agent Office, if that was skipped
+  new-machine log <name> [-f]    what it did
+  new-machine run <name> <command ...>                   a command on that computer
+  new-machine finish <name>      take back what was opened there: the key, and sudo without a password
+  new-machine close              let no more computers in (it closes by itself after three hours)
+
+The new computer has Linux Mint and is on the same home network, by cable or Wi-Fi. README.md says what is trusted.
+"""
+# The door is a small web server in the background, on this computer's own private networks only. It gives the script
+# below to whoever has the four digits of the line, and takes that computer's name in return. Nothing secret is in it.
+# Everything else goes over ssh, with a key made for this once, to a computer whose own ssh key it named at the door.
+import fcntl, getpass, http.server, ipaddress, json, os, pathlib, pty, re, secrets, select, shlex, shutil, signal, socket
+import struct, subprocess, sys, termios, threading, time, tty
+
+STATE = pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local/state") / "new-machine"
+DOOR, KEY, KNOWN, LOGS, MACHINES = STATE / "door.json", STATE / "key", STATE / "known_hosts", STATE / "logs", STATE / "machines"
+DOOR_HOURS = 3
+OPEN_HOURS = 24  # the script takes both back by itself after this
+WRONG_EACH, WRONG_ALL = 5, 50
+POLL = float(os.environ.get("NEW_MACHINE_POLL") or 10)
+REPOSITORY = "https://github.com/rossplunkett/mint-dev-config.git"
+# Pages a new computer may have opened in this one's browser.
+PAGES = {"login.tailscale.com", "github.com", "claude.ai", "claude.com", "platform.claude.com", "console.anthropic.com", "auth.openai.com", "chatgpt.com"}
+
+SCRIPT = r"""#!/bin/bash
+# Lets one other computer in this network set this one up. It opens two things, and both close by themselves after a day:
+# a key that works from @FROM@ only, and sudo without a password.
+main() {
+set -e
+me="$(id -un)" from='@FROM@' key='@KEY@'
+echo; echo "This computer is called $(hostname). Its own password, once:"
+until="$(date -d '+@HOURS@ hours' '+%Y-%m-%d %H:%M:00')"
+sudo sh -c '
+set -e
+mkdir -p /etc/sudoers.d
+printf "%s ALL=(ALL) NOPASSWD:ALL\n" "$1" >/etc/sudoers.d/new-machine.new
+chmod 440 /etc/sudoers.d/new-machine.new
+mv -f /etc/sudoers.d/new-machine.new /etc/sudoers.d/new-machine
+printf "APT::Keep-Downloaded-Packages \"true\";\nDPkg::Lock::Timeout \"600\";\n" >/etc/apt/apt.conf.d/90new-machine
+printf "[Unit]\nDescription=Ends what new-machine opened here\n[Service]\nType=oneshot\nExecStart=/bin/rm -f /etc/sudoers.d/new-machine /etc/apt/apt.conf.d/90new-machine\n" >/etc/systemd/system/new-machine-end.service
+printf "[Unit]\nDescription=Ends what new-machine opened here\n[Timer]\nOnCalendar=%s\nPersistent=true\n[Install]\nWantedBy=timers.target\n" "$2" >/etc/systemd/system/new-machine-end.timer
+systemctl daemon-reload
+systemctl enable -q new-machine-end.timer
+systemctl restart new-machine-end.timer
+' sh "$me" "$until" </dev/tty
+for what in ac battery; do gsettings set org.cinnamon.settings-daemon.plugins.power "sleep-inactive-$what-timeout" 0 2>/dev/null || true; done
+echo "Installing what the other computer needs to come in ..."
+sudo apt-get update -qq || true
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server curl git >/dev/null
+sudo systemctl enable --now ssh >/dev/null 2>&1 || sudo systemctl enable --now ssh.socket >/dev/null 2>&1 || true
+mkdir -p ~/.ssh; chmod 700 ~/.ssh; touch ~/.ssh/authorized_keys; chmod 600 ~/.ssh/authorized_keys
+sed -i '/ new-machine$/d' ~/.ssh/authorized_keys
+[ -z "$(tail -c 1 ~/.ssh/authorized_keys)" ] || echo >>~/.ssh/authorized_keys
+echo "from=\"$from\",expiry-time=\"$(date -d "$until" +%Y%m%d%H%M)\",no-agent-forwarding,no-X11-forwarding $key new-machine" >>~/.ssh/authorized_keys
+one() { cat "/sys/class/dmi/id/$1" 2>/dev/null || true; }
+wget -qO- --post-data="name=$(hostname)
+user=$me
+model=$(one sys_vendor) $(one product_name) $(one product_version)
+memory=$(awk '/MemTotal/ {printf "%.0f", $2 / 1048576}' /proc/meminfo) GB
+disk=$(df -h --output=size,avail "$HOME" | tail -n 1 | awk '{print $1 ", " $2 " free"}')
+release=$(. /etc/os-release; echo "$ID $VERSION_ID")
+arch=$(dpkg --print-architecture)
+hostkey=$(cut -d ' ' -f 1,2 /etc/ssh/ssh_host_ed25519_key.pub)
+" '@URL@' || { echo "The other computer did not take the name. Is its door still open? Then type the line again."; exit 1; }
+echo; echo "Done. You can walk away from $(hostname)."
+}
+main
+"""
+
+# ---- what is kept ------------------------------------------------------------------------------------------
+def say(*lines):
+    print(*lines, sep="\n", flush=True)
+
+
+def die(text):
+    print(f"new-machine: {text}", file=sys.stderr)
+    sys.exit(1)
+
+
+def plain(text):
+    """Without what would steer this terminal: the text is another computer's."""
+    return re.sub(r"\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b.|[\x00-\x08\x0b-\x1f\x7f-\x9f]", "", text)
+
+
+def folder():
+    for d in (STATE, LOGS, MACHINES):
+        d.mkdir(parents=True, exist_ok=True, mode=0o700)
+
+
+def write(path, value):
+    new = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}")
+    new.write_text(json.dumps(value, indent=1) + "\n")
+    new.chmod(0o600)
+    new.replace(path)
+
+
+def read(path):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+class locked:
+    """One at a time: the door and the command both write down what they know of a computer."""
+    def __enter__(self):
+        self.file = open(STATE / "lock", "w")
+        fcntl.flock(self.file, fcntl.LOCK_EX)
+    def __exit__(self, *_):
+        self.file.close()
+
+
+def machines():
+    found = [m for m in (read(p) for p in MACHINES.glob("*.json")) if m]
+    return sorted(found, key=lambda m: m["since"])
+
+
+def machine(name):
+    m = read(MACHINES / f"{name}.json") if re.fullmatch(r"[a-z0-9-]{1,63}", name or "") else None
+    if not m:
+        die(f"no computer called {name} came in. {'There are: ' + ', '.join(m['name'] for m in machines()) if machines() else 'Type: new-machine'}")
+    return m
+
+
+def note(m, **facts):
+    with locked():
+        now = read(MACHINES / f"{m['name']}.json") or m
+        now.update(facts)
+        write(MACHINES / f"{m['name']}.json", now)
+    m.update(facts)
+
+
+def is_open(m):
+    return not m.get("closed") and time.time() < m["until"]
+
+
+# ---- the door ----------------------------------------------------------------------------------------------
+def networks():
+    """This computer's own private networks, the one it reaches the internet by first."""
+    if os.environ.get("NEW_MACHINE_NETWORK"):  # for tests: 127.0.0.1/8
+        return [ipaddress.ip_interface(os.environ["NEW_MACHINE_NETWORK"])]
+    def ip(*args):
+        try:
+            return json.loads(subprocess.run(["ip", "-j", "-4", *args], capture_output=True, text=True).stdout or "[]")
+        except (OSError, ValueError):
+            return []
+    first = next((r.get("prefsrc") for r in ip("route", "show", "default") if r.get("prefsrc")), None)
+    found = []
+    for link in ip("addr"):
+        if re.match(r"lo$|docker|br-|veth|virbr|tailscale|tun|wg|zt", link.get("ifname", "")):
+            continue
+        for a in link.get("addr_info", []):
+            at = ipaddress.ip_interface(f"{a['local']}/{a['prefixlen']}")
+            if any(at.ip in ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")):
+                found.append(at)
+    route = next((r.get("dev") for r in ip("route", "show", "default")), None)
+    main = {a["local"] for link in ip("addr") if link.get("ifname") == route for a in link.get("addr_info", [])}
+    return sorted(found, key=lambda at: (str(at.ip) != first, str(at.ip) not in main))
+
+
+def come_in(facts, address):
+    """A computer at the door: written down, unless what it says isn't what the script says."""
+    name = re.sub(r"[^a-z0-9-]+", "-", facts.get("name", "").split(".")[0].lower()).strip("-")[:63]
+    if not name or not re.fullmatch(r"[a-z_][a-z0-9_.-]{0,31}", facts.get("user", "")) or not re.fullmatch(r"ssh-ed25519 [A-Za-z0-9+/=]{40,100}", facts.get("hostkey", "")):
+        return None
+    with locked():
+        base, n = name, 1
+        while True:
+            had = read(MACHINES / f"{name}.json")
+            if not had or not is_open(had) or had["hostkey"] == facts["hostkey"] or had["address"] == address:
+                break
+            n += 1
+            name = f"{base}-{n}"
+        same = had and had["hostkey"] == facts["hostkey"]
+        m = {"name": name, "since": time.time(), "done": {}, **(had if same else {})}
+        m.update({k: plain(facts.get(k, ""))[:120].strip() for k in ("model", "memory", "disk", "release", "arch")})
+        m.update(user=facts["user"], hostkey=facts["hostkey"], address=address, until=time.time() + OPEN_HOURS * 3600, closed=False)
+        write(MACHINES / f"{name}.json", m)
+        known = [l for l in (KNOWN.read_text().splitlines() if KNOWN.exists() else []) if l.split(" ")[0] != name]
+        KNOWN.write_text("\n".join([*known, f"{name} {facts['hostkey']}"]) + "\n")
+    return m
+
+
+def serve():
+    door = read(DOOR)
+    inside = [ipaddress.ip_network(n) for n in door["networks"]]
+    wrong = {}
+
+    class Door(http.server.BaseHTTPRequestHandler):
+        timeout = 20
+
+        def answer(self, body):
+            who = self.client_address[0]
+            if not any(ipaddress.ip_address(who) in n for n in inside) or wrong.get(who, 0) >= WRONG_EACH:
+                return self.send_error(403)
+            if not secrets.compare_digest(self.path.encode(), f"/{door['digits']}".encode()):
+                wrong[who] = wrong.get(who, 0) + 1
+                if sum(wrong.values()) >= WRONG_ALL:
+                    os.kill(os.getpid(), signal.SIGTERM)
+                return self.send_error(404)
+            text = body(who)
+            if text is None:
+                return self.send_error(400)
+            self.send_response(200)
+            self.send_header("content-length", str(len(text.encode())))
+            self.end_headers()
+            self.wfile.write(text.encode())
+
+        def do_GET(self):
+            at = f"http://{self.server.server_address[0]}:{door['port']}/{door['digits']}"
+            self.answer(lambda _: SCRIPT.replace("@FROM@", ",".join(door["addresses"])).replace("@KEY@", door["key"]).replace("@HOURS@", str(OPEN_HOURS)).replace("@URL@", at))
+
+        def do_POST(self):
+            def body(who):
+                size = int(self.headers.get("content-length") or 0)
+                if not 0 < size <= 4096:
+                    return None
+                lines = self.rfile.read(size).decode(errors="replace").splitlines()
+                m = come_in(dict(l.split("=", 1) for l in lines if "=" in l), who)
+                return f"{socket.gethostname()} knows {m['name']}.\n" if m else None
+            self.answer(body)
+
+        def log_message(self, *_):
+            pass
+
+    for address in door["addresses"]:
+        server = http.server.ThreadingHTTPServer((address, door["port"]), Door)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    write(DOOR, {**door, "pid": os.getpid()})
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit())
+    while time.time() < door["until"]:
+        time.sleep(1)
+
+
+def door_open():
+    door = read(DOOR) or {}
+    try:
+        with open(f"/proc/{door['pid']}/cmdline") as f:
+            alive = "serve-door" in f.read()
+    except (OSError, KeyError):
+        alive = False
+    return door if alive else None
+
+
+def open_door():
+    near = networks()
+    if not near:
+        die("this computer is in no home network. Connect its cable or its Wi-Fi first.")
+    addresses = [str(at.ip) for at in near]
+    door = door_open()
+    if door and door["addresses"] == addresses:
+        return door
+    close_door()
+    if not KEY.exists():
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "", "-f", str(KEY)], check=True)
+    def free(port):
+        for address in addresses:
+            with socket.socket() as s:
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                try:
+                    s.bind((address, port))
+                except OSError:
+                    return False
+        return True
+    port = next((p for p in range(8000, 8100) if free(p)), None) or die("no free port between 8000 and 8099")
+    write(DOOR, {"port": port, "digits": f"{secrets.randbelow(9000) + 1000}", "addresses": addresses, "networks": [str(at.network) for at in near],
+                 "key": " ".join(KEY.with_suffix(".pub").read_text().split()[:2]), "until": time.time() + DOOR_HOURS * 3600})
+    subprocess.Popen([sys.executable, os.path.realpath(__file__), "serve-door"], start_new_session=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=open(LOGS / "door.log", "w"))
+    for _ in range(50):
+        if door_open():
+            return door_open()
+        time.sleep(0.1)
+    die(f"the door does not open: {LOGS / 'door.log'}")
+
+
+def close_door():
+    door = door_open()
+    if door:
+        os.kill(door["pid"], signal.SIGTERM)
+    DOOR.unlink(missing_ok=True)
+    return bool(door)
+
+
+def show_line(door):
+    line = f"wget -qO- {door['addresses'][0]}:{door['port']}/{door['digits']} | bash"
+    until = time.strftime("%H:%M", time.localtime(door["until"]))
+    say("On each new computer, once Linux Mint is installed and it is in this network:",
+        "open a terminal and type this one line, then that computer's own password.", "",
+        f"    {line}", "",
+        "After the q comes a capital letter O, not a zero, and then a hyphen.",
+        "The bar before bash is on the same key as the backslash, with Shift.",
+        f"The line works until {until}, or until you type: new-machine close", "")
+    if os.environ.get("DISPLAY") and shutil.which("zenity"):
+        subprocess.Popen(["zenity", "--info", "--no-wrap", "--title=On the new computer", "--ok-label=Close",
+                          f"--text=<span font='monospace 32'>{line}</span>\n\n<span font='16'>After the q comes a capital letter O, not a zero.</span>"],
+                         start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+# ---- on that computer ----------------------------------------------------------------------------------------
+HERE = "~/.cache/new-machine"
+# As a terminal on its desktop has it.
+PRELUDE = """export XDG_RUNTIME_DIR=/run/user/$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus DISPLAY=:0
+mkdir -p ~/.cache/new-machine
+[ ! -s ~/.nvm/nvm.sh ] || { export NVM_DIR=~/.nvm; . ~/.nvm/nvm.sh; }
+export PATH=~/.local/bin:~/.opencode/bin:/home/linuxbrew/.linuxbrew/bin:$PATH
+"""
+
+
+def ssh(m, command, *options):
+    return ["ssh", "-F", "/dev/null", "-i", str(KEY), "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", f"UserKnownHostsFile={KNOWN}",
+            "-o", f"HostKeyAlias={m['name']}", "-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no", "-o", "ForwardX11=no", "-o", "ConnectTimeout=10",
+            "-o", "ServerAliveInterval=15", *options, f"{m['user']}@{m['address']}", "bash -c " + shlex.quote(PRELUDE + command)]
+
+
+def ask(m, command):
+    """Its answer, or None when the command failed or the computer isn't there."""
+    r = subprocess.run(ssh(m, command), stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def open_page(url, opened, hosts=PAGES):
+    host = (re.match(r"https://([^/?#:@\\]+)(?=[/?#]|$)", url) or [None, ""])[1]
+    if host not in hosts or url in opened:
+        return
+    opened.add(url)
+    if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        subprocess.Popen(["xdg-open", url], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def do(m, command, given=None, shown=None, pages=()):
+    """Runs it there with its output in the log here; what it asks to open of the pages on these hosts is opened here. Its status."""
+    with open(LOGS / f"{m['name']}.log", "a") as log:
+        os.chmod(log.name, 0o600)
+        log.write(f"--- {time.strftime('%H:%M:%S')} {command.strip().splitlines()[0][:100]}\n")
+        p = subprocess.Popen(ssh(m, command), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+        try:
+            p.stdin.write(given or "")
+            p.stdin.close()
+        except BrokenPipeError:
+            pass
+        opened = set()
+        for line in p.stdout:
+            for url in re.findall(r"https://[^\s\x00-\x1f\"'<>]+", line) if pages else ():
+                open_page(url.rstrip(".,)"), opened, pages)
+            log.write(plain(line))
+            log.flush()
+            if shown:
+                shown(plain(line).rstrip("\n"))
+        return p.wait()
+
+
+def at_terminal(m, command, *options):
+    """Runs it there on this terminal, and opens here what it asks to open. Its status."""
+    pid, there = pty.fork()
+    if not pid:
+        argv = ssh(m, command, "-tt", *options)
+        os.execvp(argv[0], argv)
+    size = shutil.get_terminal_size()
+    fcntl.ioctl(there, termios.TIOCSWINSZ, struct.pack("HHHH", size.lines, size.columns, 0, 0))
+    before, recent, reading, pages = termios.tcgetattr(0), "", [there, 0], set()
+    tty.setraw(0)
+    try:
+        while True:
+            ready = select.select(reading, [], [])[0]
+            if 0 in ready:
+                typed = os.read(0, 1024)
+                if typed:
+                    os.write(there, typed)
+                else:
+                    reading.remove(0)
+            if there in ready:
+                try:
+                    data = os.read(there, 65536)
+                except OSError:
+                    data = b""
+                if not data:
+                    break
+                recent = (recent + data.decode(errors="replace"))[-8000:]
+                for url in re.findall(r"\x1b\]7777;([^\x07]+)\x07", recent):
+                    open_page(url, pages)
+                os.write(1, re.sub(rb"\x1b\]7777;[^\x07]*\x07", b"", data))
+    finally:
+        termios.tcsetattr(0, termios.TCSADRAIN, before)
+    return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+
+
+# ---- what needs nobody ---------------------------------------------------------------------------------------
+class Failed(Exception):
+    pass
+
+
+asking = threading.Lock()  # one question to the person at a time
+
+
+def did(m, step):
+    note(m, done={**(read(MACHINES / f"{m['name']}.json") or m)["done"], step: True})
+
+
+def by_itself(m):
+    name, tell = m["name"], lambda text: say(f"{m['name']}: {text}")
+    if ask(m, "true") is None:
+        raise Failed("it does not answer. Is it on, and in this network? If its address changed, type the line there again.")
+    if not m["done"].get("repository"):
+        if do(m, f"[ -d ~/mint-dev-config/.git ] || {{ rm -rf ~/mint-dev-config.part; git clone -q {REPOSITORY} ~/mint-dev-config.part && mv ~/mint-dev-config.part ~/mint-dev-config; }}"):
+            raise Failed("this configuration could not be fetched there. Has it internet?")
+        did(m, "repository")
+    if not m["done"].get("tailscale"):
+        with asking:
+            tell("Tailscale. A page opens here: approve it with the account of your other computers.")
+            # Before the rest, so that it is reached from everywhere from now on.
+            code = do(m, "cd ~/mint-dev-config && { command -v tailscale >/dev/null || { set -e; ROOT=$PWD; manifest_items() { :; }; . lib/release.sh; . lib/install.sh; setup_apt_repositories; "
+                      "sudo apt-get update -qq; sudo apt-get install -y -qq tailscale; }; } && timeout 1800 scripts/install-tailscale.sh",
+                      shown=lambda l: tell(l.strip()) if "https://login.tailscale.com/" in l or "key expiry" in l else None, pages={"login.tailscale.com"})
+        if code:
+            tell("Tailscale is not on yet. The rest goes on; new-machine tries it again next time.")
+        else:
+            did(m, "tailscale")
+    bootstrap(m, tell)
+
+
+BOOTSTRAP = f"""
+cd ~/mint-dev-config
+running() {{ [ -s {HERE}/pid ] && grep -qz bootstrap.sh "/proc/$(cat {HERE}/pid)/cmdline" 2>/dev/null; }}
+"""
+
+
+def bootstrap(m, tell):
+    if m["done"].get("bootstrap"):
+        return
+    # Reached its end; what doctor misses then is a sign-in or the restart.
+    how = BOOTSTRAP + f"""
+if grep -qs '^Machine-specific sign-in steps' {HERE}/bootstrap.log; then echo done
+elif running; then echo running; else echo no; fi
+! grep -qs '^The APT packages are in' {HERE}/bootstrap.log || echo packages"""
+    state = (ask(m, how) or "").split()
+    if "running" not in state and "done" not in state:
+        packages_from_another(m, tell)
+        tell("the programs are installed now. That takes half an hour or more, and needs nobody. To look: new-machine log " + m["name"])
+        if ask(m, BOOTSTRAP + f"running || {{ setsid nohup ./bootstrap.sh >{HERE}/bootstrap.log 2>&1 </dev/null & echo $! >{HERE}/pid; }}") is None:
+            raise Failed("the installation did not start")
+    away = 0
+    while True:
+        time.sleep(POLL)
+        answer = ask(m, how)
+        # Off, asleep or on another cable for a while.
+        if answer is None:
+            away += 1
+            if away == 30:
+                raise Failed("it does not answer any more. What it does goes on there; type new-machine when it is back.")
+            continue
+        away, state = 0, answer.split()
+        if "packages" in state and not m.get("packages"):
+            note(m, packages=True)
+        if "done" in state:
+            did(m, "bootstrap")
+            tell("the programs are installed.")
+            return
+        if "running" not in state:
+            raise Failed(f"the installation stopped halfway. Why: new-machine log {m['name']}")
+
+
+busy = set()  # computers this run works on
+
+
+def packages_from_another(m, tell):
+    """The packages that another new computer has downloaded, over the home network: apt then takes those."""
+    waited = False
+    while True:
+        same = [o for o in machines() if o["name"] != m["name"] and is_open(o) and (o["release"], o["arch"]) == (m["release"], m["arch"])]
+        has = next((o for o in same if o.get("packages")), None)
+        if has:
+            break
+        # Only for one that came earlier, or two would wait for each other.
+        if not any(o["name"] in busy and o["since"] < m["since"] for o in same):
+            return
+        if not waited:
+            tell("it waits for the packages of the first computer, so that they are downloaded once.")
+            waited = True
+        time.sleep(POLL)
+    tell(f"it gets the packages from {has['name']}.")
+    # Through here, never written down here.
+    out = subprocess.Popen(ssh(has, "cd /var/cache/apt/archives && find . -maxdepth 1 -name '*.deb' -print0 | tar -c --null -T -"), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    # Plain .deb files only, and none setuid: the other computer could lie, and this one's tar runs as root.
+    into = subprocess.run(ssh(m, "cd /var/cache/apt/archives && sudo rm -rf new-machine.part && sudo mkdir -m 700 new-machine.part && "
+                                 "sudo tar -x --no-same-owner -C new-machine.part && sudo find new-machine.part -maxdepth 1 -type f -name '*.deb' "
+                                 "-exec chmod 644 {} + -exec mv -f -t . {} +; s=$?; sudo rm -rf new-machine.part; exit $s"),
+                          stdin=out.stdout, capture_output=True)
+    out.stdout.close()
+    if out.wait() or into.returncode:
+        tell("that did not work, so it downloads them itself.")
+
+
+# ---- what needs the person -------------------------------------------------------------------------------------
+# What a program there opens in a browser is told to this terminal instead (at_terminal).
+SHIM = r"""printf '#!/bin/sh\nprintf "\\033]7777;%%s\\007" "$1" >%s\n' "$(tty)" >~/.cache/new-machine/xdg-open; chmod +x ~/.cache/new-machine/xdg-open
+export PATH=~/.cache/new-machine:$PATH BROWSER=~/.cache/new-machine/xdg-open
+"""
+# OpenAI's page answers to localhost:1455, which is that computer's.
+BACK = ("-L", "1455:localhost:1455")
+SIGN_INS = {
+    "github": ("GitHub", "gh auth status --hostname github.com", "gh auth login --hostname github.com --git-protocol https --web --insecure-storage && gh auth setup-git", (),
+               "Copy the code, press Enter, and give it to the page that opens. (The sign-in is kept in a file only you can read, so that an office works before anybody logs in.)"),
+    "claude": ("Claude", "[ -s ~/.claude/.credentials.json ]", "claude auth login", (), "Sign in on the page that opens. If it shows a code, paste it here."),
+    "codex": ("Codex", "[ -s ~/.codex/auth.json ]", "codex login", BACK, "Sign in on the page that opens."),
+    "pi": ("Pi", "grep -qs openai ~/.pi/agent/auth.json", "pi", BACK, "Pi starts here. Type /login, choose OpenAI, sign in on the page that opens, and then type /quit."),
+}
+
+
+def yes(question):
+    try:
+        return not input(f"{question} [Enter = yes, n = not now] ").strip().lower().startswith("n")
+    except EOFError:
+        return False
+
+
+def sign_in(m, which, asked=False):
+    title, check, command, options, hint = SIGN_INS[which]
+    if ask(m, check) is not None:
+        did(m, which)
+        return True
+    if not asked and not yes(f"{m['name']}: sign in to {title}?"):
+        return False
+    say(hint)
+    at_terminal(m, SHIM + command, *options)
+    if ask(m, check) is None:
+        say(f"{m['name']}: not signed in to {title}. Later: new-machine sign-in {m['name']} {which}")
+        return False
+    did(m, which)
+    return True
+
+
+def new_password(name):
+    """Typed twice by the person, here; None when they would rather not."""
+    window = not sys.stdin.isatty()
+    if window and not (os.environ.get("DISPLAY") and shutil.which("zenity")):
+        return None
+    for _ in range(3):
+        if window:
+            r = subprocess.run(["zenity", "--forms", "--title=New Agent Office", f"--text=A password for the office on {name}, at least 8 characters.\nThis adds {name} to your offices.",
+                                "--add-password=Password", "--add-password=Again", "--separator=\n"], capture_output=True, text=True)
+            if r.returncode:
+                return None
+            first, _, second = r.stdout.removesuffix("\n").partition("\n")
+        else:
+            first = getpass.getpass(f"A password for the office on {name}, at least 8 characters: ")
+            second = getpass.getpass("Again: ")
+        if first == second and len(first) >= 8:
+            return first
+        say("The two are not the same." if first != second else "That is too short.")
+    return None
+
+
+def agent_above():
+    """Whether an agent started this, as agent-office setup tells it: over ssh that one sees no agent above it."""
+    marks = re.compile(rb"(?:^|\0)(AGENT_OFFICE_(WORKER_ID|HOOK_TOKEN|HOOK_URL|OWNER_TOKEN)|CLAUDECODE|CODEX_THREAD_ID|CODEX_SANDBOX|OPENCODE|OMPCODE|PI_CODING_AGENT)=")
+    pid = os.getpid()
+    while pid > 1:
+        try:
+            if marks.search(pathlib.Path(f"/proc/{pid}/environ").read_bytes()):
+                return True
+        except OSError:
+            pass
+        try:
+            status = pathlib.Path(f"/proc/{pid}/status").read_text()
+        except OSError:
+            return False
+        if re.search(r"^Name:\s*(claude|codex|opencode|omp|pi)$", status, re.M):
+            return True
+        pid = int(re.search(r"^PPid:\s*(\d+)", status, re.M)[1])
+    return False
+
+
+def office(m):
+    name = m["name"]
+    # Adding an office to the list of offices is the person's act.
+    if agent_above():
+        say(f"{name}: an office is for a person to make, in a terminal of their own. An agent cannot add an office. There: new-machine office {name}")
+        return False
+    if ask(m, "gh auth status --hostname github.com") is None:
+        say(f"{name}: its office needs the GitHub sign-in first: new-machine sign-in {name} github")
+        return False
+    password = new_password(name)
+    if password is None:
+        say(f"{name}: no office yet. In a terminal: new-machine office {name}")
+        return False
+    say(f"{name}: its office is made now. That takes a while.")
+    shown = []
+    def show(line):
+        if shown or line.startswith("The office "):
+            shown.append(line)
+    code = do(m, "agent-office setup --answers", given=f"name={name}\npassword={password}\n", shown=show)
+    if code == 3 and sys.stdin.isatty():
+        say(f"{name}: it has a question of its own.")
+        code = at_terminal(m, SHIM + "agent-office setup")
+    if code:
+        say(f"{name}: its office is not finished. Why: new-machine log {name}. To go on: new-machine office {name}")
+        return False
+    say(*(f"  {l}" for l in shown))
+    did(m, "office")
+    return True
+
+
+FINISH = r"""
+sed -i '/ new-machine$/d' ~/.ssh/authorized_keys
+rm -rf ~/.cache/new-machine/xdg-open
+sudo sh -c 'systemctl disable -q --now new-machine-end.timer 2>/dev/null
+rm -f /etc/systemd/system/new-machine-end.timer /etc/systemd/system/new-machine-end.service /etc/apt/apt.conf.d/90new-machine /etc/sudoers.d/new-machine
+systemctl daemon-reload'
+[ ! -e /etc/sudoers.d/new-machine ] && ! grep -qs ' new-machine$' ~/.ssh/authorized_keys && echo closed
+"""
+
+
+def finish(m):
+    name = m["name"]
+    if not is_open(m):
+        note(m, closed=True)
+        say(f"{name} is closed already.")
+    elif (ask(m, FINISH) or "").endswith("closed"):
+        note(m, closed=True)
+        say(f"{name} is closed: the key is gone, and sudo asks for its password again. Restart it when it suits you.")
+    else:
+        when = time.strftime("%A %H:%M", time.localtime(m["until"]))
+        say(f"{name} could not be closed now. Is it on, and in this network? It closes by itself on {when}, or with: new-machine finish {name}")
+        return False
+    drop_key()
+    return True
+
+
+def drop_key():
+    """The key was for this once: gone when nothing is left that it opens."""
+    if not door_open() and not any(is_open(o) for o in machines()):
+        for f in (KEY, KEY.with_suffix(".pub")):
+            f.unlink(missing_ok=True)
+
+
+def with_person(m):
+    """The sign-ins, the office and the end. Whether nothing is left."""
+    if not sys.stdin.isatty():
+        say(f"{m['name']}: now the sign-ins, which need you. In a terminal: new-machine")
+        return False
+    say("", f"{m['name']} is ready for the sign-ins.")
+    left = [w for w in SIGN_INS if not m["done"].get(w) and not sign_in(m, w)]
+    if not m["done"].get("office") and not ("github" not in left and yes(f"{m['name']}: make its Agent Office?") and office(m)):
+        left.append("office")
+    if not m["done"].get("tailscale"):
+        left.append("tailscale")
+    if not left:
+        return finish(m)
+    say(f"{m['name']}: not done yet: {', '.join(left)}. It stays open for that. To go on: new-machine. To leave it at this: new-machine finish {m['name']}")
+    return False
+
+
+# ---- the commands ------------------------------------------------------------------------------------------------
+def about(m):
+    return ", ".join(x for x in (re.sub(r"\s+", " ", m["model"]), m["memory"], f"disk {m['disk']}" if m["disk"] else "", m["release"]) if x)
+
+
+def cmd_go():
+    alone = open(STATE / "going", "w")
+    try:
+        fcntl.flock(alone, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        die("it runs already, in another terminal")
+    door = open_door()
+    show_line(door)
+    results, ended = {}, set()
+
+    def work(m):
+        try:
+            by_itself(m)
+            results[m["name"]] = True
+        except Failed as why:
+            say(f"{m['name']}: {why}")
+            results[m["name"]] = False
+        except Exception as why:
+            say(f"{m['name']}: something went wrong here ({why}). To go on: new-machine")
+            results[m["name"]] = False
+        finally:
+            busy.discard(m["name"])
+
+    seen = {}
+    try:
+        while True:
+            for m in machines():
+                # Once more when it came to the door again.
+                if is_open(m) and seen.get(m["name"]) != m["until"] and m["name"] not in busy:
+                    seen[m["name"]] = m["until"]
+                    results.pop(m["name"], None)
+                    ended.discard(m["name"])
+                    say(f"{m['name']} is here: {about(m)}")
+                    busy.add(m["name"])
+                    threading.Thread(target=work, args=(m,), daemon=True).start()
+            for name in [n for n, good in list(results.items()) if n not in ended]:
+                if results[name]:
+                    with asking:
+                        with_person(machine(name))
+                ended.add(name)
+            if seen and not busy and ended >= set(seen):
+                if not sys.stdin.isatty() or not door_open():
+                    break
+                try:
+                    more = input("Another computer? Type the line there, then Enter here. If that was all, type q: ").strip().lower().startswith("q")
+                except EOFError:
+                    more = True
+                if more:
+                    close_door()
+                    drop_key()
+                    break
+            if not door_open() and not busy:
+                say("The door is closed.")
+                break
+            time.sleep(min(POLL, 1))
+    except KeyboardInterrupt:
+        say("", "Stopped here; what the computers do goes on there. To go on: new-machine. To let no more in: new-machine close")
+    cmd_status()
+
+
+def cmd_status():
+    door = door_open()
+    if door:
+        say(f"The door is open until {time.strftime('%H:%M', time.localtime(door['until']))}. To see the line again: new-machine. To close it: new-machine close")
+    for m in machines():
+        say("", f"{m['name']}: {about(m)}")
+        done = [w for w in ("repository", "tailscale", "bootstrap", *SIGN_INS, "office") if m["done"].get(w)]
+        say(f"  done: {', '.join({'repository': 'this configuration', 'bootstrap': 'the programs'}.get(w, w) for w in done) or 'nothing yet'}")
+        if not is_open(m):
+            say("  closed")
+            continue
+        when = time.strftime("%A %H:%M", time.localtime(m["until"]))
+        say(f"  STILL OPEN: a key of this computer opens it, and sudo there asks for no password.",
+            f"  It closes by itself on {when}, or now with: new-machine finish {m['name']}")
+        if ask(m, "true") is None:
+            say("  It does not answer now.")
+    if not door and not machines():
+        say("No new computer. To set one up: new-machine")
+
+
+def main():
+    what, rest = (sys.argv[1:2] or [""])[0], sys.argv[2:]
+    if what in ("-h", "--help", "help"):
+        return say(__doc__.strip())
+    os.umask(0o077)
+    folder()
+    if what == "":
+        cmd_go()
+    elif what == "serve-door":
+        serve()
+    elif what == "status":
+        cmd_status()
+    elif what == "close":
+        say("The door is closed." if close_door() else "The door was closed already.")
+        drop_key()
+        still = [m["name"] for m in machines() if is_open(m)]
+        if still:
+            say(f"Still open themselves: {', '.join(still)}. To close one: new-machine finish <name>")
+    elif what in ("sign-in", "office", "log", "run", "finish"):
+        if not rest:
+            die(f"which computer? new-machine {what} <name>")
+        m = machine(rest[0])
+        if what != "finish" and not is_open(m):
+            die(f"{m['name']} is closed. To open it again, type new-machine here and its line there.")
+        if what == "finish":
+            sys.exit(0 if finish(m) else 1)
+        if what == "log":
+            local = LOGS / f"{m['name']}.log"
+            if local.exists():
+                say(*local.read_text().splitlines()[-60:])
+            p = subprocess.Popen(ssh(m, f"tail -n 60 {'-f ' if '-f' in rest else ''}{HERE}/bootstrap.log"), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True, errors="replace")
+            try:
+                for line in p.stdout:
+                    say(plain(line).rstrip("\n"))
+            except KeyboardInterrupt:
+                p.kill()
+        elif what == "run":
+            if len(rest) < 2:
+                die("run what? new-machine run <name> <command>")
+            argv = ssh(m, " ".join(rest[1:]), *(["-t"] if sys.stdin.isatty() and sys.stdout.isatty() else []))
+            os.execvp(argv[0], argv)
+        elif what == "office":
+            sys.exit(0 if office(m) else 1)
+        else:
+            if rest[1:] and rest[1] not in SIGN_INS:
+                die(f"sign in to what? One of: {', '.join(SIGN_INS)}")
+            if not sys.stdin.isatty():
+                die("a sign-in needs you, in a terminal")
+            for which in rest[1:2] or SIGN_INS:
+                sign_in(m, which, asked=bool(rest[1:]))
+    else:
+        die("there is no such command. new-machine --help says what there is.")
+
+
+if __name__ == "__main__":
+    main()

@@ -2,7 +2,7 @@
 
 **Guided version:** sign in to Claude Code (`claude auth login`), run `claude`, and type `/setup-machine`. It walks through every sign-in one step at a time; say done or skip.
 
-**A new laptop with an Agent Office** needs only the steps in the README, [A new machine with an Agent Office](README.md#a-new-machine-with-an-agent-office): `agent-office setup` asks for GitHub and Tailscale itself. The rest of this list can wait.
+**A new laptop with an Agent Office** needs only the steps in the README, [A new machine with an Agent Office](README.md#a-new-machine-with-an-agent-office). From a computer that is set up already, `new-machine` does the Tailscale, GitHub, Claude, Codex and Pi sign-ins below, each on a page that opens there. Otherwise `agent-office setup` asks for GitHub and Tailscale itself. The rest of this list can wait.
 
 The bootstrap records software and portable preferences, not application login state. Bash can load private environment values from `~/.config/mint-dev-config/private.env`, outside the repository. Keep that file mode `0600`; never reproduce its values in logs or documentation.
 
@@ -16,7 +16,7 @@ The bootstrap records software and portable preferences, not application login s
 
 ## Tool and project authentication
 
-- [ ] Sign in to GitHub CLI with `gh auth login`; verify with `gh auth status`.
+- [ ] Sign in to GitHub CLI with `gh auth login --insecure-storage` on a machine with an office (kept in a file only you can read, so that the office has it before anybody logs in), else `gh auth login`; verify with `gh auth status`.
 - [ ] Set Git identity: `git config --global user.name "Ross Plunkett"` and `git config --global user.email "YOUR_EMAIL"`.
 - [ ] Authenticate Railway with `railway login`.
 - [ ] Run Claude Code, Codex, OMP, and Pi and complete their appropriate provider/account setup. Do not copy agent auth/session databases from another workstation.
