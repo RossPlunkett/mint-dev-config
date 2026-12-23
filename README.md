@@ -25,7 +25,26 @@ Log out and select **i3** at the login screen. Log out or reboot after Docker gr
 
 ### A new machine with an Agent Office
 
-In this order:
+**From a computer that is set up already**, in the same home network, by cable or Wi-Fi. This is the way to do it:
+
+1. Install Linux Mint 27, Cinnamon edition, on the new computer, and give it its own computer name: it becomes the name of its office. Log in, and connect it to the network.
+2. On the finished computer, in a terminal: `new-machine`. It shows one short line.
+3. On the new computer, open a terminal, type that line by hand, and then that computer's own password, once. When it says "Done", you can walk away from it. Do the same on every other new computer; they are set up at the same time.
+4. Back at the finished computer, approve the Tailscale page that opens for each. Then it installs everything over there by itself, which takes half an hour or more.
+5. When that is done it asks for the sign-ins, one after another: GitHub, Claude, Codex, Pi. Each opens its page here. `n` skips one. Then it asks for a password for the office, and makes it.
+6. At the end it takes back what it opened there, and says so. Restart the new computer when it suits you, and at the login screen choose **i3**, **bspwm** or plain **Cinnamon**, not Cinnamon (Wayland). At https://login.tailscale.com/admin/machines choose **Disable key expiry** from its menu.
+
+Stopped anywhere, type `new-machine` again: it goes on. `new-machine status` says how far each computer is and which are still open; `log <name>` shows what one did, `run <name> <command>` runs something there, `sign-in <name>` and `office <name>` do what was skipped, `finish <name>` closes one, and `close` lets no more in.
+
+What it opens, and what is trusted:
+
+- **On the finished computer**, for three hours, a small web server on its own private networks, not on Tailscale or any public address. It gives a readable script, with nothing secret in it, to whoever has the four digits in the line; an address that guesses wrong five times is refused.
+- **On the new computer**, a key that works from the finished computer's address only, and sudo without a password. `finish` takes both back. If it never comes to that, both end by themselves after a day, also when the computer was off meanwhile. The key is made for this once and deleted here when the last computer is closed.
+- **The line itself is plain http.** Somebody who already controls your home network, its router or your Wi-Fi's traffic, could change the script on its way, as with any http download. Use it at home, not in a café. From then on everything goes over ssh, and only to the computer whose own key came with the line.
+- **The new computer is trusted with the sign-ins you approve for it.** It can have only the sign-in pages of Tailscale, GitHub, Claude and OpenAI opened here. Approve a page only while you are setting that computer up.
+- **GitHub's sign-in** is kept in a file there that only you can read (`gh --insecure-storage`), because an office that starts before anybody logs in can't open the desktop's keyring.
+
+**Without another computer at hand**, on the new one itself, in this order:
 
 1. Write Linux Mint 27, Cinnamon edition, to a USB stick. Start the laptop from it and install Mint. Give each laptop its own computer name: it becomes the name of its office, unless you type another.
 2. Connect it to the internet, open a terminal, and type:

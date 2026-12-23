@@ -674,8 +674,9 @@ setup_github() {
     # Without internet it can't tell whether the sign-in is good, and would ask for another.
     curl -s -o /dev/null -m 10 https://github.com/ || failed
     for_a_person "This computer is not signed in to GitHub."
+    # In a file only this user can read: an office that starts at boot can't open the desktop's keyring.
     say "" "Sign in to GitHub, with the account that has your offices."
-    gh auth login --hostname github.com --git-protocol https --web || failed "You are not signed in to GitHub."
+    gh auth login --hostname github.com --git-protocol https --web --insecure-storage || failed "You are not signed in to GitHub."
   fi
   # Git itself asks GitHub's program for the sign-in from now on.
   gh auth setup-git --hostname github.com || die "Git could not take over the GitHub sign-in. Type: gh auth setup-git. $AGAIN"
