@@ -21,7 +21,7 @@ stub systemctl 'echo "$*" >>"$WORK/calls"
 shift; [[ "$1" == -q ]] && shift; verb="$1"; shift
 for unit in "$@"; do
     case "$verb" in
-        start | restart) touch "$WORK/on/$unit" ;;
+        start | restart) touch "$WORK/on/$unit"; rm -f "$WORK/old" ;;
         stop) [[ ! -s "$WORK/on/$unit" ]] || kill -TERM "$(cat "$WORK/on/$unit")"; rm -f "$WORK/on/$unit" "$WORK/activating/$unit" ;;
         is-active) [[ ! -e "$WORK/activating/$unit" ]] || { echo activating; exit 3; }
             [[ -e "$WORK/on/$unit" ]] && echo active || { echo inactive; exit 3; } ;;
@@ -275,14 +275,40 @@ rm -r "$install/.git"
 pass 'a failed update is no stop of the person'"'"'s'
 
 # ---- installing the voices: at boot for dictation alone, with the office where one hosts them ---------
-for command in ffmpeg uv; do stub "$command" ''; done
+for command in ffmpeg setsid; do stub "$command" ''; done
 stub nvidia-smi 'exit 1'
-: >"$work/calls"
-"$ROOT/scripts/install-voice.sh" >/dev/null
+stub sleep ''
+stub uv 'if [[ $1 == venv ]]; then mkdir -p "$3/bin"; ln -sf /bin/true "$3/bin/python"; else echo "uv $*" >>"$WORK/calls"; fi'
+# Downloads are small files here, with sums of their own; the service answers once it runs.
+stub curl 'for u; do [[ "${last:-}" != -o ]] || out="$u"; last="$u"; done
+if [[ "$u" == */health ]]; then [[ -e "$WORK/on/voice-listen.service" && ! -e "$WORK/mute" ]] && [[ ! -e "$WORK/old" ]] && echo Parakeet
+else echo "download $(basename "$u")" >>"$WORK/calls"; [[ ! -e "$WORK/offline" ]] || exit 6; printf file >"$out"; fi'
+talk="$work/talk"
+mkdir -p "$talk/dotfiles"; cp -r "$ROOT/scripts" "$ROOT/voice" "$talk/"; cp -r "$ROOT/dotfiles/systemd" "$ROOT/dotfiles/applications" "$talk/dotfiles/"
+sed -Ei "s/^[0-9a-f]{64} /$(printf file | sha256sum | cut -d' ' -f1) /" "$talk/voice/install-listen.sh"
+listen="$HOME/.local/share/voice-listen"
+install_voice() { : >"$work/calls"; "$talk/scripts/install-voice.sh"; }
+touch "$work/offline"
+if out="$(install_voice 2>&1)"; then fail 'it installed without internet'; fi
+[[ "$out" == *'no internet, or it broke off'*'run this again'* ]] || fail "without internet it says: $out"
+rm "$work/offline"
+install_voice >/dev/null
 grep -q 'disable voice-listen.service' "$work/calls" && ! grep -q ' enable ' "$work/calls" && [[ -z "$(on)" ]] || fail 'the voices were put in startup beside an office that hosts them'
 rm "$data/.agent-office/voice.json"
-"$ROOT/scripts/install-voice.sh" >/dev/null
-grep -q ' enable voice-listen.service' "$work/calls" && [[ -e "$work/on/voice-listen.service" ]] || fail 'dictation without an office does not start with the machine'
+# Whisper listened before.
+mkdir -p "$listen/.venv" "$HOME/.cache/huggingface/hub/models--Systran--faster-whisper-small.en"
+install_voice >/dev/null
+grep -q ' enable -q voice-listen.service' "$work/calls" && [[ -e "$work/on/voice-listen.service" ]] || fail 'dictation without an office does not start with the machine'
+[[ -s "$listen/ears/encoder.int8.onnx" && ! -e "$listen/.venv" && -z "$(ls "$HOME/.cache/huggingface/hub")" ]] || fail 'Whisper is still there, or Parakeet is not'
+install_voice >/dev/null
+! grep -qE 'download|uv|restart' "$work/calls" || fail "a second run did again: $(cat "$work/calls")"
+# Cut off once the new files were in place, before the service was started again: the one running is from before.
+touch "$work/old"
+install_voice >/dev/null 2>&1 && grep -q restart "$work/calls" || fail 'cut off before the restart, it never starts the new service'
+echo older >"$listen/listen-server.py"; touch "$work/mute"
+if install_voice >/dev/null 2>&1; then fail 'a service that does not answer was taken for a good one'; fi
+[[ "$(cat "$listen/listen-server.py")" == older && "$(grep -c restart "$work/calls")" == 2 ]] || fail 'the service from before is not back'
+rm "$work/mute"
 pass 'dictation alone starts with the machine; the voices of an office come with it'
 
 # ---- the short name ---------------------------------------------------------------------------------

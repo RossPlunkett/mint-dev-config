@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Talking to this machine, and it talking back. Opt-in; bootstrap does not run it.
+# Talking to this machine, and it talking back. Bootstrap runs it: nothing takes memory until somebody talks.
 #   (default)   speech to text (voice-listen.service) for dictation (voice-type), and 7 on the number pad for it (voice-key)
 #   --speak     also the voices (voice-speak.service): needs ~/dev/OmniVoice and an NVIDIA card
 #   --disable   stops both and removes the services; models and voices are kept
@@ -10,7 +10,6 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 mode="${1:-}"
 units="$HOME/.config/systemd/user"
-home="$HOME/.local/share/voice-listen"
 autostart="$HOME/.config/autostart/voice-key.desktop"
 export PATH="$HOME/.local/bin:$PATH"
 
@@ -28,16 +27,10 @@ case "$mode" in
     *) printf 'Usage: %s [--speak|--disable]\n' "$0" >&2; exit 2 ;;
 esac
 
-command -v ffmpeg >/dev/null || { printf 'ffmpeg is missing: sudo apt-get install ffmpeg\n' >&2; exit 1; }
-mkdir -p "$home"
-[[ -x "$home/.venv/bin/python" ]] || uv venv -q "$home/.venv" --python 3.12
-packages=(faster-whisper==1.2.1)
-# The CUDA libraries it needs; the driver itself is per machine.
-if command -v nvidia-smi >/dev/null && nvidia-smi >/dev/null 2>&1; then packages+=('nvidia-cublas-cu12' 'nvidia-cudnn-cu12==9.*'); fi
-uv pip install -q --python "$home/.venv/bin/python" "${packages[@]}"
-install -m 0644 "$ROOT/voice/listen-server.py" "$home/listen-server.py"
-install -D -m 0644 "$ROOT/dotfiles/systemd/voice-listen.service" "$units/voice-listen.service"
-enable=(voice-listen.service)
+hosts=''
+if grep -Eqs '"mode": *"host"' "$HOME"/.agent-office-*/.agent-office/voice.json "$HOME/agent-office/.agent-office/voice.json"; then hosts=1; fi
+if [[ -n "$hosts" ]]; then "$ROOT/voice/install-listen.sh"; else "$ROOT/voice/install-listen.sh" --at-login; fi
+enable=()
 
 if [[ "$mode" == --speak ]]; then
     speak="$HOME/dev/OmniVoice"
@@ -50,15 +43,17 @@ if [[ "$mode" == --speak ]]; then
 fi
 
 systemctl --user daemon-reload
-if grep -Eqs '"mode": *"host"' "$HOME"/.agent-office-*/.agent-office/voice.json "$HOME/agent-office/.agent-office/voice.json"; then
-    for unit in "${enable[@]}"; do systemctl --user disable "$unit" 2>/dev/null || true; done
-    systemctl --user try-restart "${enable[@]}"
-    printf 'Installed %s. They start and stop with the office on this machine: agent-office start\n' "${enable[*]}"
+if [[ -n "$hosts" ]]; then
+    for unit in voice-listen.service "${enable[@]}"; do systemctl --user disable "$unit" 2>/dev/null || true; done
+    for unit in "${enable[@]}"; do systemctl --user try-restart "$unit"; done
+    printf 'Speech to text%s starts and stops with the office on this machine: agent-office start\n' "${enable[*]:+ and the voices}"
     exit 0
 fi
-systemctl --user enable "${enable[@]}"
-systemctl --user restart "${enable[@]}"
-printf 'Started %s. The first start downloads its model.\n' "${enable[*]}"
+for unit in "${enable[@]}"; do
+    systemctl --user enable "$unit"
+    systemctl --user restart "$unit"
+    printf 'Started %s. The first start downloads its model.\n' "$unit"
+done
 
 # 7 on the number pad, from this session on. It waits for a key another program still has, and there is only ever one.
 mkdir -p "$(dirname "$autostart")"
