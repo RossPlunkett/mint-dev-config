@@ -37,7 +37,7 @@ case "$1 $2" in
     "repo view") cat "$WORK/hub/${3#*/}" 2>/dev/null ;;
     *) false ;;
 esac'
-stub npm 'if [[ "$1" == run ]]; then [[ ! -e "$WORK/lid" ]] || mv "$WORK/lid" "$WORK/lapsed"; mkdir -p dist/server/server; touch dist/server/server/{cli,join,install-cli,tailnet-listener}.js; fi'
+stub npm 'if [[ "$1" == run ]]; then [[ ! -e "$WORK/lid" ]] || mv "$WORK/lid" "$WORK/lapsed"; mkdir -p dist/server/server/intake; touch dist/server/server/intake/adopt.js dist/server/server/{cli,join,install-cli,tailnet-listener}.js; fi'
 stub sudo 'case "$1" in
     -n) [[ ! -e "$WORK/lapsed" ]] ;;
     -v) read -r -s -p "[sudo] password: " _ </dev/tty; rm -f "$WORK/lapsed" ;;
@@ -81,6 +81,7 @@ for step in ("commit -qam join", "push -q origin HEAD:main"): subprocess.run(["g
 PY
         fi ;;
     describe-machine) [[ ! -e "$WORK/no-profile" ]] && echo "$3 $4 $5" >"$WORK/profile" ;;
+    adopt-settings) [[ ! -e "$WORK/no-settings" && ! -e "$WORK/args" ]] && echo "$3 $4" >"$WORK/settings" ;;
     voice) mkdir -p "$AGENT_OFFICE_HOME/.agent-office"; [[ "$3" != on ]] || echo "{\"mode\": \"on\"}" >"$AGENT_OFFICE_HOME/.agent-office/voice.json" ;;
     *) env >"$WORK/env"; echo "$*" >"$WORK/args"
         mkdir -p "$AGENT_OFFICE_HOME/.agent-office"; echo 4242 >"$AGENT_OFFICE_HOME/.agent-office/hook-port"
@@ -136,6 +137,8 @@ works() { # one office, one entry, one repository, and all of it as it should be
     [[ "$(cat "$WORK/args")" == 'bin/agent-office.js --port 5101 --host tailnet --no-open' ]] || fail "$1: the office runs as $(cat "$WORK/args")"
     grep -q '"mode": "on"' "$WORK/home/.agent-office-attic/.agent-office/voice.json" || fail "$1: the voice is not on"
     [[ "$(cat "$WORK/profile")" == 'attic 5101 Me/agent-office-data-attic' ]] || fail "$1: no profile of the machine"
+    [[ "$(cat "$WORK/settings")" == 'attic Me/agent-office-data-attic' && "$(cat "$WORK/screen")" == *'It is ready to work.'* && "$(cat "$WORK/screen")" != *'Intake floor'* ]] \
+        || fail "$1: the office was not given its settings before its first start, or sends for an interview:"
     [[ -e "$WORK/linger" && "$(cat "$WORK/home/.config/systemd/user/agent-office-startup.service")" == *"$prog\" startup boot"* ]] || fail "$1: it does not start with the computer"
     says 'The office attic is running.'; says 'It starts by itself with the computer.'
 }
@@ -170,7 +173,7 @@ setup '' && [[ ! -e "$WORK/home/.agent-office-attic/.agent-office/voice.json" ]]
 pass 'run again it asks nothing, does nothing twice, and leaves the office alone'
 
 for cut in 'gh auth login*' 'gh repo clone*' 'gh repo create*' 'sudo -v' 'tailscale up*' 'tailscale serve --bg*' 'npm ci*' 'npm run build' \
-    'node bin/agent-office.js join*' 'node bin/agent-office.js describe-machine*' 'sudo echo tools' 'systemd-run*' 'node bin/agent-office.js voice on' 'node bin/agent-office.js voice keys on'; do
+    'node bin/agent-office.js join*' 'node bin/agent-office.js describe-machine*' 'node bin/agent-office.js adopt-settings*' 'sudo echo tools' 'systemd-run*' 'node bin/agent-office.js voice on' 'node bin/agent-office.js voice keys on'; do
     for when in before after; do
         machine
         echo "$when $cut" >"$WORK/cut"
@@ -216,6 +219,11 @@ says 'do not know yet what this computer can do'
 rm "$WORK/no-profile"; setup '' || fail 'the profile later:'
 works 'the profile later'
 pass 'a profile that could not be written down stops nothing, and is made up for later'
+
+machine; touch "$WORK/no-settings"
+setup || fail 'without the settings of the head there is no office:'
+says 'say hello to the agent on the Intake floor'; says 'The office attic is running.'
+pass 'where the settings of the head cannot be taken, it says who asks for them'
 
 machine; touch "$WORK/no-tailscale"
 setup || fail 'without Tailscale there is no office:'

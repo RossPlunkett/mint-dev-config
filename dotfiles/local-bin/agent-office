@@ -903,6 +903,10 @@ cmd_setup() {
     if (cd "$INSTALL" && node bin/agent-office.js describe-machine "$MACHINE" "$PORT" "$(own repo)"); then keep profile yes
     else NOTES+=("Your offices do not know yet what this computer can do. To write that down, type: agent-office setup"); fi
   fi
+  # The head office's settings, so that nobody is interviewed for them. Without them the agent on the Intake floor asks.
+  # (An older office doesn't know the word and would start instead.)
+  if [[ -z "$(own settings)" && -f "$INSTALL/dist/server/server/intake/adopt.js" ]] \
+    && (cd "$INSTALL" && env AGENT_OFFICE_CODEX="$CODEX" node bin/agent-office.js adopt-settings "$MACHINE" "$(own repo)"); then keep settings yes; fi
   if [[ -z "$(own tools)" ]]; then
     if setup_tools; then keep tools yes
     else NOTES+=("The browser and Blender for the agents are not complete. The office works without them. To try again, type: agent-office setup"); fi
@@ -929,7 +933,8 @@ cmd_setup() {
   say "" "The office $MACHINE is running."
   say "  On this computer:         http://localhost:$PORT/"
   [[ -z "$page" ]] || say "  From your other machines: $page"
-  say "Sign in with the password you chose. The first time, say hello to the agent on the Intake floor. It asks you a few questions, and then you can put agents to work."
+  if [[ -n "$(own settings)" ]]; then say "Sign in with the password you chose. It is ready to work."
+  else say "Sign in with the password you chose. It could not take over the settings of your head office, so say hello to the agent on the Intake floor. It asks you a few questions, and then you can put agents to work."; fi
   if [[ -f "$STARTUP_FILE" ]]; then say "It starts by itself with the computer. Type agent-office stop to stop it until then, and agent-office startup off if it should not."
   elif [[ -e "$STARTUP_OFF" ]]; then say "It does not start by itself with the computer, as you chose. Type agent-office start, or agent-office startup on."
   else say "It does not start by itself with the computer yet. Type agent-office startup on."; fi
