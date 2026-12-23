@@ -4,7 +4,8 @@
 # with the rights of the user it runs as. Pi has no such questions.
 #
 #   Claude Code  ~/.claude/settings.json: bypassPermissions, its warning counted as read, and what
-#                would still wait for a yes is refused, so that the chat goes on (see /permissions)
+#                would still wait for a yes is refused, so that the chat goes on (see /permissions).
+#                Code Mode is switched on (env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE; another value stays)
 #   Codex        ~/.codex/config.toml: approval_policy never, sandbox danger-full-access
 #
 # Only these keys are written, everything else in both files stays. The first time a file is changed,
@@ -33,11 +34,12 @@ claude, codex = sys.argv[1:3]
 failed = False
 try:
     data = json.loads(read(claude) or '{}')
-    if not isinstance(data, dict) or not isinstance(data.get('permissions', {}), dict):
+    if not isinstance(data, dict) or not all(isinstance(data.get(k, {}), dict) for k in ('permissions', 'env')):
         raise ValueError('not the shape Claude Code writes')
     before = json.dumps(data)
     data.setdefault('permissions', {}).update(defaultMode='bypassPermissions', denyInsteadOfPrompting=True)
     data['skipDangerousModePermissionPrompt'] = True
+    data.setdefault('env', {}).setdefault('CLAUDE_CODE_EXPERIMENTAL_CODE_MODE', '1')
     if json.dumps(data) != before:
         write(claude, json.dumps(data, indent=2, ensure_ascii=False) + '\n')
         print('Claude Code never asks for permission (new sessions).')

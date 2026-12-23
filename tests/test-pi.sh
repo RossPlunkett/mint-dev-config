@@ -43,4 +43,11 @@ before="$(find "$HOME/.config-backups" -type f | sort)"
 [[ "$before" == "$(find "$HOME/.config-backups" -type f | sort)" ]]
 PI_CODING_AGENT_DIR="$HOME/custom-agent" "$ROOT/scripts/install-pi.sh" >/dev/null
 [[ -f "$HOME/custom-agent/settings.json" && ! -f "$HOME/custom-agent/auth.json" ]]
+# The office's parts come from an installed office or an office's floor too; without one, one line says what to run again.
+[[ "$("$ROOT/scripts/install-pi.sh")" == *'run '*'/scripts/install-pi.sh again'* ]]
+office() { mkdir -p "$1/deploy/container/pi" "$1/pi-comms/skills/fry-me"; touch "$1/deploy/container/pi/package.json" "$1/pi-comms/skills/fry-me/package.json"; : >"$1/deploy/container/patch-pi-usage-limits.mjs"; }
+for place in "$HOME/office-x/floors/RossPlunkett/new-agent-office" "$HOME/agent-office-x"; do
+    office "$place"; "$ROOT/scripts/install-pi.sh" >/dev/null
+    [[ "$(grep -c "$place/deploy/container/pi\"" "$HOME/.pi/agent/settings.json")" == 1 && "$(grep -c '/pi-comms/skills/fry-me"' "$HOME/.pi/agent/settings.json")" == 1 ]]
+done
 printf 'PASS: Pi merge, backup, widget migration, pins, repeat-run, auth preservation, alternate agent dir\n'

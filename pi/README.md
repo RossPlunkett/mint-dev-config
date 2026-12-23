@@ -71,7 +71,7 @@ The `playwright-cli` wrapper uses headless Chromium and an isolated profile from
 
 ## Office resources (new-agent-office checkout)
 
-When `~/dev/new-agent-office` (or `OFFICE_REPO`) exists, `scripts/install-pi.sh` also adds the parts of the office image's Pi profile this one lacks: the fry-me questionnaire package (`pi-comms/skills/fry-me`) and the office package `deploy/container/pi`, filtered to `user-session`, `subagent-inspector`, `slice-view` and `slice-skill` plus its double-pass/beam/usb skills. Its flair, chat title, theme and prompt loader duplicate this bundle's and are filtered out. It applies the office's `patch-pi-usage-limits.mjs` (malformed cache-lock recovery, pinned to 0.1.5). The office's pi-subagents patch is pinned to 0.81.0 and office run records, so it is not applied.
+When there is an office checkout (`OFFICE_REPO`, `~/dev/new-agent-office`, `~/agent-office-*` or `~/office-*/floors/RossPlunkett/new-agent-office`), `scripts/install-pi.sh` also adds the parts of the office image's Pi profile this one lacks: the fry-me questionnaire package (`pi-comms/skills/fry-me`) and the office package `deploy/container/pi`, filtered to `user-session`, `subagent-inspector`, `slice-view` and `slice-skill` plus its double-pass/beam/usb skills. Its flair, chat title, theme and prompt loader duplicate this bundle's and are filtered out. It applies the office's `patch-pi-usage-limits.mjs` (malformed cache-lock recovery, pinned to 0.1.5). The office's pi-subagents patch is pinned to 0.81.0 and office run records, so it is not applied.
 
 ## Agent visibility and subagent operation
 

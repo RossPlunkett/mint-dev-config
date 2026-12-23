@@ -92,12 +92,19 @@ pi install npm:pi-mcp-adapter@7.0.1
 pi install npm:pi-usage-limits@0.1.5
 pi install "$ROOT/pi"
 
-# Office Pi resources from a new-agent-office checkout (its container image's Pi profile), when present.
+# Office Pi resources from a new-agent-office checkout (its container image's Pi profile), when present:
+# OFFICE_REPO, else the development checkout, an installed office or an office's own floor.
 # Only what this profile lacks: fry-me (interactive questionnaire), the subagent inspector fallback,
 # slice view/skill, the office user-session section and the double-pass/beam/usb skills. Its flair,
 # chat title, theme and prompt loader duplicate ours and stay filtered out.
-OFFICE="${OFFICE_REPO:-$HOME/dev/new-agent-office}"
-if [[ -f "$OFFICE/deploy/container/pi/package.json" && -f "$OFFICE/pi-comms/skills/fry-me/package.json" ]]; then
+OFFICE=
+for place in ${OFFICE_REPO:+"$OFFICE_REPO"} "$HOME/dev/new-agent-office" "$HOME"/agent-office-* "$HOME"/office-*/floors/RossPlunkett/new-agent-office; do
+    if [[ -f "$place/deploy/container/pi/package.json" && -f "$place/pi-comms/skills/fry-me/package.json" ]]; then
+        OFFICE="$place"
+        break
+    fi
+done
+if [[ -n "$OFFICE" ]]; then
     python3 - "$OFFICE" <<'PY'
 import json, os, sys
 from pathlib import Path
@@ -107,7 +114,8 @@ path = agent / 'settings.json'
 settings = json.loads(path.read_text())
 resources, fry = str(office / 'deploy/container/pi'), str(office / 'pi-comms/skills/fry-me')
 src = lambda e: e if isinstance(e, str) else e.get('source')
-packages = [e for e in settings.get('packages', []) if src(e) not in (resources, fry)]
+# Entries from a checkout that was used before go too, or each part would be there twice.
+packages = [e for e in settings.get('packages', []) if not str(src(e)).endswith(('/deploy/container/pi', '/pi-comms/skills/fry-me'))]
 packages.append(fry)
 packages.append({'source': resources,
                  'extensions': ['user-session.mjs', 'subagent-inspector.mjs', 'slice-view.mjs', 'slice-skill.mjs'],
@@ -118,6 +126,8 @@ PY
     # Upstream bug fix the office image applies: recover malformed usage-cache locks (pinned to 0.1.5).
     usage="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/npm/node_modules/pi-usage-limits"
     [[ -d "$usage" ]] && node "$OFFICE/deploy/container/patch-pi-usage-limits.mjs" "$usage"
+else
+    printf 'No office checkout here yet, so its Pi parts are left out: once there is one, run %s/scripts/install-pi.sh again.\n' "$ROOT"
 fi
 printf '\nPi profile installed. Keep this checkout in place; start a NEW session.\n'
 printf 'Authenticate Claude Code separately; use Pi /login for OpenAI. See %s/pi/README.md.\n' "$ROOT"
