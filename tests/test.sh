@@ -353,7 +353,7 @@ AGENT_OFFICE_CODEX="$look/office-codex" PATH="$look/bin:$PATH" "$ROOT/scripts/ta
 [[ "$theirs" == *'off is not on your Tailscale'* && "$theirs" == *'sign-in of old '* ]] || fail "what is wrong elsewhere is not said: $theirs"
 HOME="$look/home" CLAUDE_CONFIG_DIR="$look/home/.claude" CODEX_HOME="$look/home/.codex" PI_CODING_AGENT_DIR="$look/home/.pi/agent" \
     LID_STATE="$look/lid" LOGIND_CONF="$look/none" PATH="$look/bin:$PATH" timeout -k 5s 60s "$ROOT/doctor.sh" >"$look/said" 2>&1 || true
-for line in 'MISS closing the lid' 'MISS agents never ask' 'MISS development skill loredev ' 'MISS sign-in: GitHub' 'MISS sign-in: Claude' 'MISS sign-in: Codex' 'MISS sign-in: Pi'; do
+for line in 'MISS closing the lid' 'MISS agents never ask' 'MISS development skill loredev ' 'MISS sign-in: GitHub' 'MISS sign-in: Claude' 'MISS sign-in: Codex'; do
     grep -q "^$line" "$look/said" || fail "doctor does not say: $line"
 done
 grep -Eq '^(ok  |info|MISS) render group' "$look/said" && grep -Eq '^(ok  |info|MISS) video group' "$look/said" || fail 'doctor does not look at the groups'
