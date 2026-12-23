@@ -34,6 +34,8 @@ install_apt_packages() {
     sudo apt-get update
     sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "${packages[@]}"
     sudo usermod -aG docker "$USER"
+    # new-machine waits for this line, and then gives the packages to the next computer.
+    printf 'The APT packages are in.\n'
 }
 
 install_flatpaks() {

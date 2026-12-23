@@ -652,11 +652,28 @@ else:
 PY
 }
 
+# With setup --answers nobody is at this terminal: name=... and password=... come on standard input, in that order, and
+# are read only where they are asked for. Another question ends it with status 3, for a person to answer.
+answer() {
+  local line
+  while IFS= read -r line <&8; do
+    if [[ "$line" == "$1="* ]]; then printf '%s' "${line#*=}"; return 0; fi
+  done
+  return 1
+}
+by_answers() { [[ "${AGENT_OFFICE_SETUP_ANSWERS:-}" == 1 ]]; }
+for_a_person() {
+  by_answers || return 0
+  printf 'agent-office: %s Type agent-office setup in a terminal here.\n' "$1" >&2
+  exit 3
+}
+
 setup_github() {
   command -v gh >/dev/null || die "GitHub's program gh is missing. Run ./bootstrap.sh first, restart the computer, and open a new terminal."
   if ! gh auth status --hostname github.com >/dev/null 2>&1; then
     # Without internet it can't tell whether the sign-in is good, and would ask for another.
     curl -s -o /dev/null -m 10 https://github.com/ || failed
+    for_a_person "This computer is not signed in to GitHub."
     say "" "Sign in to GitHub, with the account that has your offices."
     gh auth login --hostname github.com --git-protocol https --web || failed "You are not signed in to GitHub."
   fi
@@ -700,6 +717,12 @@ setup_name() {
   say "" "Give this computer's office a name. Your other offices show it."
   local was='' yes
   while :; do
+    if by_answers; then
+      name="$(answer name)" || for_a_person "${TAKEN:+$TAKEN is taken. }This computer's office needs a name."
+      why="$(why_not_name "$name")"
+      [[ -z "$why" ]] || for_a_person "The name: $why"
+      break
+    fi
     read -r -p "Name${default:+ [$default]}: " name || die "nothing was changed"
     name="${name:-$default}"
     why="$(why_not_name "$name")"
@@ -731,6 +754,7 @@ setup_name() {
 # was installed again, or another one that is being set up right now. Only the person knows.
 setup_claim_again() {
   local yes
+  for_a_person "There is saved office data under the name $MACHINE already."
   say "" "There is saved office data under the name $MACHINE already ($1), but no such office in your list." \
     "Say yes only if this computer had that name before and was installed again. Say no if another computer is getting it."
   read -r -p "Is this its computer, installed again? (yes/no): " yes || die "nothing more was done. $AGAIN"
@@ -759,9 +783,10 @@ setup_claim() {
 
 # Once, early; then it is kept fresh for as long as this runs.
 setup_sudo() {
-  sudo -v || return 1
+  # Asked for nothing where it needs no password (new-machine): sudo -v would ask even there.
+  sudo -n true 2>/dev/null || sudo -v || return 1
   [[ -z "${KEEP:-}" ]] || kill "$KEEP" 2>/dev/null || true
-  (while sleep 50 && kill -0 $$ 2>/dev/null; do sudo -n -v 2>/dev/null || exit 0; done) </dev/null >/dev/null 2>&1 &
+  (while sleep 50 && kill -0 $$ 2>/dev/null; do sudo -n true 2>/dev/null || exit 0; done) </dev/null >/dev/null 2>&1 &
   KEEP=$!
   trap 'kill "$KEEP" 2>/dev/null || true' EXIT
 }
@@ -769,7 +794,7 @@ setup_sudo() {
 # The one question after the questions, only where the computer slept meanwhile: its approval has run out then.
 setup_tools() {
   local why="This computer slept, so its own password from before has run out. It is needed once more, to install the browser and Blender for the agents."
-  if ! sudo -n -v 2>/dev/null; then
+  if ! sudo -n true 2>/dev/null; then
     say "" "$why"
     setup_sudo || return 1
   fi
@@ -779,6 +804,12 @@ setup_tools() {
 
 setup_password() {
   [[ ! -s "$PASSFILE" ]] || return 0
+  if by_answers; then
+    local given
+    given="$(answer password)" || die "no password was given"
+    printf '%s\n%s\n' "$given" "$given" | (cmd_password) || die "The office has no password yet. $AGAIN"
+    return 0
+  fi
   say "" "Choose a password for the office. You type it when you open the office in a browser."
   for _ in 1 2 3; do
     if (cmd_password); then return 0; fi
@@ -838,11 +869,17 @@ on_tailscale() { [[ -n "$(own tailscale)" && "$(tailscale_check --state)" == Run
 # AGENT_OFFICE_SETUP_TAKEN: a name that turned out to be another machine's.
 cmd_setup() {
   # The office's own setup (floors) has options; this one has none, and a name given here would be taken for another's.
+  if [[ "${1:-}" == --answers && $# == 1 ]]; then
+    # Kept apart from what the programs below read, through this program's own exec too.
+    exec 8<&0 </dev/null
+    export AGENT_OFFICE_SETUP_ANSWERS=1
+    shift
+  fi
   (($# == 0)) || die "setup takes nothing after it. It asks for the name. To add a project as a floor, use the office's elevator: add a project."
   TAKEN="${AGENT_OFFICE_SETUP_TAKEN:-}"
   ((EUID)) || die "run this as yourself, without sudo"
   ! agent_above || die "setup is for a person to run, in a terminal of their own. An agent cannot add an office."
-  [[ -t 0 && -t 1 ]] || die "setup asks questions, so it needs a terminal"
+  by_answers || [[ -t 0 && -t 1 ]] || die "setup asks questions, so it needs a terminal"
   if [[ -z "$OWN_NAME" && -n "${PORT:-}" && -d "$INSTALL/.git" ]]; then
     say "This computer has its office already: $MACHINE. Type: agent-office status"
     return 0
@@ -869,6 +906,7 @@ cmd_setup() {
   if ! on_tailscale; then
     say "" "Tailscale connects your offices."
     if [[ "$(own again)" == yes ]]; then
+      for_a_person "Tailscale may still have this computer from before."
       say "It may still list this computer from before it was installed again. Open $MACHINES_PAGE" \
         "If $MACHINE is there and is not connected, choose Remove from its menu (•••). Then this computer gets the name $MACHINE back." \
         "If it is connected, it is another computer: leave it."
