@@ -1,6 +1,6 @@
 ---
 name: smart-compact
-description: Compact your own session - write a short handoff with the files to read again, then the session types /compact for itself, reads the handoff and goes on. Use when the person says "smart compact", "compact yourself" or types /smart-compact, and by yourself as an orchestrator that nobody is talking with, near 160,000 tokens. Only for the session a person or a planner talks with, never for a subagent, a builder or a reviewer, and not in a session that Agent Office runs.
+description: Compact your own session - write a short handoff with the files to read again, then the session types /compact for itself, reads the handoff and goes on. Use when the person says "smart compact", "compact yourself" or types /smart-compact, and by yourself, without asking, past about 150,000 tokens at a good moment. Only for the session a person or a planner talks with, never for a subagent, a builder or a reviewer, and not in a session that Agent Office runs.
 ---
 
 # Smart compact
@@ -38,4 +38,6 @@ You are told to read the handoff. Read it whole, load the skills it names again 
 
 ## When to say so
 
-While a person talks with you, never compact without their word. Remind them once past 175,000 tokens and once past 225,000, then never again. The size is the last `usage` in this session's file in `~/.claude/projects/`: `input_tokens` + `cache_read_input_tokens` + `cache_creation_input_tokens`. When they haven't said anything for half an hour, do it by yourself.
+Past about 150,000 tokens, compact at the next good moment without asking, also when a person talks with you: something is finished, or nothing is going on between you. Never in the middle of something with them, such as a question they haven't answered or a thing they are waiting to see. No reminders: say it in one sentence and do it. Not again before you have grown by about 40,000. (Ross, 23 December 2026: "You can just go ahead and compact yourself, unless we're actively in the middle of something.")
+
+The size is the last `usage` in this session's file in `~/.claude/projects/`: `input_tokens` + `cache_read_input_tokens` + `cache_creation_input_tokens`.
