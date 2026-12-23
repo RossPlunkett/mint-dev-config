@@ -171,8 +171,11 @@ def tailnet():
         die("Tailscale is not on here, so no other machine can be reached. To put it on: sudo tailscale up")
     label = lambda node: (node.get("DNSName") or "").split(".")[0].lower()
     me, found = status.get("Self") or {}, {}
+    # Only names of this tailnet: one shared in from another may have the same short name.
+    suffix = "." + (status.get("MagicDNSSuffix") or "-").lower() + "."
     for node in (status.get("Peer") or {}).values():
         mine = node.get("UserID") == me.get("UserID") or "tag:office" in (node.get("Tags") or [])
+        mine = mine and (node.get("DNSName") or "").lower().endswith(suffix)
         if not mine or node.get("OS") != "linux" or not re.fullmatch(NAME, label(node)):
             continue
         try:

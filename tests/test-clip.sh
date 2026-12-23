@@ -74,7 +74,9 @@ peer = lambda n, ip, on=True, user=1, os="linux": {"DNSName": f"{n}.example.ts.n
                                                     "sshHostKeys": [f"ssh-ed25519 KEY-{ip}"]}
 print(json.dumps({"BackendState": "Running", "MagicDNSSuffix": "example.ts.net", "Self": peer("desk", "100.64.0.1"), "Peer": {str(i): p for i, p in enumerate([
     peer("oak", "100.64.0.2"), peer("elm", "100.64.0.3"), peer("fir", "100.64.0.4"), peer("ash", "100.64.0.5", False),
-    peer("phone", "100.64.0.6", os="android"), peer("stranger", "100.64.0.7", user=2), peer("-oProxyCommand=x", "100.64.0.8")])}}))
+    peer("phone", "100.64.0.6", os="android"), peer("stranger", "100.64.0.7", user=2), peer("-oProxyCommand=x", "100.64.0.8"),
+    # Shared in from somebody else's tailnet, with a name of yours.
+    {**peer("oak", "100.64.0.9", user=3), "DNSName": "oak.elsewhere.ts.net.", "Tags": ["tag:office"]}])}}))
 P
 clip() { DISPLAY="${here-:40}" timeout 30 "$ROOT/dotfiles/local-bin/clip" "$@"; }
 text="$work/text" png="$work/png" got="$work/got"
