@@ -4,17 +4,22 @@
 # new as the checkout. An office's own checkout comes first, then ~/dev. A folder that is a copy is
 # left alone and named; --replace puts a link in its place (the copy is kept in ~/.local/state/mint-dev-config/skills).
 # Run it again once an office has cloned its projects; it changes only what is different.
+# --check changes nothing, names the skills that have a checkout here and no link, and exits 1 then.
 set -euo pipefail
-replace="${1:-}"
+replace="${1:-}" unlinked=0
 pairs=(csoundfreak:rofdev drift:driftdev drift-native:nativedriftdev life-sauce:lifesaucedev
     lore:loredev new-agent-office:officedev)
-mkdir -p "$HOME/.agents/skills" "$HOME/.claude/skills"
+[[ "$replace" == --check ]] || mkdir -p "$HOME/.agents/skills" "$HOME/.claude/skills"
 for pair in "${pairs[@]}"; do
     repo="${pair%%:*}" skill="${pair#*:}" from=
     for place in "$HOME"/office-*/floors/RossPlunkett/"$repo" "$HOME/dev/ross-o-fone/$repo" "$HOME/dev/$repo"; do
         [[ -f "$place/cli-skills/$skill/SKILL.md" ]] && { from="$place/cli-skills/$skill"; break; }
     done
     [[ -n "$from" ]] || { printf '%s: no checkout of %s here yet\n' "$skill" "$repo"; continue; }
+    if [[ "$replace" == --check ]]; then
+        [[ -f "$HOME/.agents/skills/$skill/SKILL.md" && -f "$HOME/.claude/skills/$skill/SKILL.md" ]] || { printf '%s is not linked\n' "$skill"; unlinked=1; }
+        continue
+    fi
     for link in "$HOME/.agents/skills/$skill" "$HOME/.claude/skills/$skill"; do
         if [[ -L "$link" ]]; then
             [[ -f "$link/SKILL.md" ]] && continue   # it leads to a checkout already
@@ -28,3 +33,4 @@ for pair in "${pairs[@]}"; do
         printf '%s -> %s\n' "$link" "$from"
     done
 done
+exit "$unlinked"

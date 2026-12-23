@@ -86,7 +86,10 @@ if command -v tailscale >/dev/null 2>&1; then
         failures=$((failures + 1))
     fi
     office="$("$ROOT/dotfiles/local-bin/agent-office" machine 2>/dev/null)"
-    if wrong="$("$ROOT/scripts/tailscale-check.py" ${office:+--me "$office"})"; then
+    # This computer only: another one that is switched off is a remark.
+    theirs="$("$ROOT/scripts/tailscale-check.py" --theirs ${office:+--me "$office"})"
+    [[ -z "$theirs" ]] || printf 'info other computers, nothing to do here:\n%s\n' "$theirs"
+    if wrong="$("$ROOT/scripts/tailscale-check.py" --own ${office:+--me "$office"})"; then
         printf 'ok   Tailscale signed in\n'
         if ! tailscale debug prefs 2>/dev/null | grep -q "\"OperatorUser\": *\"$(id -un)\""; then
             printf 'MISS Tailscale answers this user without sudo (scripts/install-tailscale.sh)\n'
@@ -112,8 +115,62 @@ if compgen -G '/sys/class/power_supply/BAT*/capacity' >/dev/null; then
     fi
 fi
 
+# The lid (scripts/install-always-on.sh), only where there is one.
+if compgen -G "${LID_STATE:-/proc/acpi/button/lid/*/state}" >/dev/null; then
+    if cmp -s "$ROOT/dotfiles/systemd/logind-always-on.conf" "${LOGIND_CONF:-/etc/systemd/logind.conf.d/50-always-on.conf}"; then
+        printf 'ok   closing the lid does nothing\n'
+    elif [[ -e "$HOME/.config/mint-dev-config/allow-idle" ]]; then
+        printf 'info always-on is switched off here, the lid too (scripts/install-always-on.sh)\n'
+    else
+        printf 'MISS closing the lid puts it to sleep (scripts/install-always-on.sh)\n'
+        failures=$((failures + 1))
+    fi
+fi
+
+# The graphics chip for agents over ssh.
+for group in render video; do
+    if id -nG | grep -qw "$group"; then
+        printf 'ok   %s group\n' "$group"
+    elif getent group "$group" | grep -qw "$USER"; then
+        printf 'info %s group added; log out to have it\n' "$group"
+    else
+        printf 'MISS %s group (sudo usermod -aG %s %s)\n' "$group" "$group" "$USER"
+        failures=$((failures + 1))
+    fi
+done
+
+if said="$("$ROOT/scripts/install-never-ask.sh" --check 2>&1)"; then
+    printf 'ok   agents never ask\n'
+else
+    printf '%s\nMISS agents never ask (scripts/install-never-ask.sh)\n' "$said"
+    failures=$((failures + 1))
+fi
+
+# A repository that is not here needs no skill.
+if said="$("$ROOT/scripts/link-dev-skills.sh" --check)"; then
+    printf 'ok   development skills of the checkouts here\n'
+else
+    printf '%s\n' "$said" | sed -n 's/ is not linked$//p' | sed 's/^/MISS development skill /; s/$/ (scripts\/link-dev-skills.sh)/'
+    failures=$((failures + 1))
+fi
+
+# Sign-ins (AUTH_CHECKLIST.md): only whether they are there, nothing of what is in them.
+signed_in() {
+    local name="$1"; shift
+    if "$@" >/dev/null 2>&1; then
+        printf 'ok   signed in: %s\n' "$name"
+    else
+        printf 'MISS sign-in: %s\n' "$name"
+        failures=$((failures + 1))
+    fi
+}
+signed_in GitHub timeout 20 gh auth status --hostname github.com
+signed_in Claude test -s "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json"
+signed_in Codex test -s "${CODEX_HOME:-$HOME/.codex}/auth.json"
+signed_in Pi grep -qs openai "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/auth.json"
+
 if ((failures)); then
-    printf '\nDoctor found %d missing command(s).\n' "$failures" >&2
+    printf '\nDoctor found %d thing(s) missing.\n' "$failures" >&2
     exit 1
 fi
 

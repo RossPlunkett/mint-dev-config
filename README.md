@@ -21,7 +21,7 @@ cd ~/mint-dev-config
 
 Existing configuration is backed up under `~/.config-backups` before repository links replace it. Repeat runs are supported. This is an installation recipe, not an uninstaller: excluding a tool does not remove an independently installed copy or its data from an existing machine.
 
-Log out and select **i3** at the login screen. Log out or reboot after Docker group changes. Run `./doctor.sh` from an interactive terminal after setup.
+Log out and select **i3** at the login screen. Log out or reboot after Docker group changes. Run `./doctor.sh` from an interactive terminal after setup: it looks at this computer and names what is missing.
 
 ### A new machine with an Agent Office
 

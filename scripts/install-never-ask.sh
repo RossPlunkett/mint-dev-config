@@ -10,15 +10,22 @@
 #
 # Only these keys are written, everything else in both files stays. The first time a file is changed,
 # a copy stays beside it with .before-never-ask at the end. Run it as often as you like.
+# --check writes nothing, and exits 1 where something is not as it would write it.
 #   https://code.claude.com/docs/en/permission-modes#skip-all-checks-with-bypasspermissions-mode
 set -euo pipefail
-python3 - "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" "${CODEX_HOME:-$HOME/.codex}/config.toml" <<'PY'
+python3 - "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" "${CODEX_HOME:-$HOME/.codex}/config.toml" "${1:-}" <<'PY'
 import json, os, re, shutil, sys, tempfile
 
 def read(path):
     return open(path, encoding='utf-8').read() if os.path.exists(path) else ''
 
+differs = []
+
 def write(path, text):
+    if check:
+        differs.append(path)
+        print(f'{path} is not as it should be.')
+        return
     real = os.path.realpath(path)
     os.makedirs(os.path.dirname(real), exist_ok=True)
     if os.path.exists(real) and not os.path.exists(path + '.before-never-ask'):
@@ -31,6 +38,7 @@ def write(path, text):
     os.replace(part, real)
 
 claude, codex = sys.argv[1:3]
+check = sys.argv[3] == '--check'
 failed = False
 try:
     data = json.loads(read(claude) or '{}')
@@ -42,7 +50,7 @@ try:
     data.setdefault('env', {}).setdefault('CLAUDE_CODE_EXPERIMENTAL_CODE_MODE', '1')
     if json.dumps(data) != before:
         write(claude, json.dumps(data, indent=2, ensure_ascii=False) + '\n')
-        print('Claude Code never asks for permission (new sessions).')
+        check or print('Claude Code never asks for permission (new sessions).')
 except ValueError as error:
     failed = True
     print(f'{claude} was left alone, it cannot be read: {error}', file=sys.stderr)
@@ -56,6 +64,6 @@ for key, value in (('sandbox_mode', 'danger-full-access'), ('approval_policy', '
         top = line + '\n' + re.sub(rf'(?m)^\s*{key}\s*=.*\n?', '', top)
 if top + rest != old:
     write(codex, top + rest)
-    print('Codex never asks for permission (new sessions).')
-sys.exit(failed)
+    check or print('Codex never asks for permission (new sessions).')
+sys.exit(failed or bool(differs))
 PY

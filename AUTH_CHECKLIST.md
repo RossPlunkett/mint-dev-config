@@ -19,11 +19,13 @@ The bootstrap records software and portable preferences, not application login s
 - [ ] Sign in to GitHub CLI with `gh auth login --insecure-storage` on a machine with an office (kept in a file only you can read, so that the office has it before anybody logs in), else `gh auth login`; verify with `gh auth status`.
 - [ ] Set Git identity: `git config --global user.name "Ross Plunkett"` and `git config --global user.email "YOUR_EMAIL"`.
 - [ ] Authenticate Railway with `railway login`.
+- [ ] The first `claude` on a machine asks whether to turn on Code Mode, which the settings switch on. Choose **Yes, turn on Code Mode**: **No** is preselected. It is asked once, at a terminal, so answer it before you leave the computer to agents.
+- [ ] Only for OpenRouter models: run `pi` and type `/login openrouter` (kept in `~/.pi/agent/auth.json`). A key that is only in `~/.config/mint-dev-config/private.env` reaches your own shells, not an office that starts with the computer.
 - [ ] Run Claude Code, Codex, OMP, and Pi and complete their appropriate provider/account setup. Do not copy agent auth/session databases from another workstation.
 - [ ] For the [Pi profile](pi/README.md), authenticate Claude Code's subscription separately from Pi's OpenAI `/login`; verify the bridge plan matches the account. Launch subscription-backed Pi without exported Anthropic API/gateway variables. Select an available model if the recorded startup ID is unavailable.
 - [ ] Verify Pi's title/widget/theme/flair and explicitly requested foreground/async Claude children in `/subagents-fleet`. Review automatic project trust and subagent authority choices before using untrusted checkouts.
 - [ ] Complete OpenCode and CodeRabbit authentication for their intended use.
-- [ ] Open Android Studio, install required SDK/platform tools, accept licenses, and restore signing keys only from an approved private backup.
+- [ ] Open Android Studio (bootstrap installs it on a computer with a screen), install required SDK/platform tools, accept licenses, and restore signing keys only from an approved private backup.
 - [ ] If private project checkouts were deferred, rerun `./bootstrap.sh --with-projects` after GitHub login.
 
 ## Desktop and runtime acceptance

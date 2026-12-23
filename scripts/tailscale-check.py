@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """What is wrong with Tailscale on this machine, in words, each with the one command that puts it right.
 
-  tailscale-check.py [--me OFFICE] [--port PORT] [--links | --here | --name | --called | --page | --state | --expires | --others | --on OFFICE]
+  tailscale-check.py [--me OFFICE] [--port PORT] [--own | --theirs | --links | --here | --name | --called | --page | --state | --expires | --others | --on OFFICE]
 
 The Agent Offices link over Tailscale and nothing else, so this is what stands between them. The office says the same on
 its page while it runs (new-agent-office, src/server/link/tailscale-trouble.ts).
 
   (nothing)  every trouble; exit 1 when there is one
+  --own      every trouble of this machine itself; exit 1 when there is one
+  --theirs   every trouble of the other offices' machines
   --links    only what keeps this office from the others, or one of the others from it
   --here     every trouble but an office that isn't on Tailscale at all: retired, or for its own machine to put right
   --name     the name this machine should have on Tailscale
@@ -49,7 +51,7 @@ def main():
     args.add_argument("--me")
     args.add_argument("--port", type=int)
     args.add_argument("--on")
-    for flag in ("links", "here", "name", "called", "page", "state", "expires", "others"):
+    for flag in ("own", "theirs", "links", "here", "name", "called", "page", "state", "expires", "others"):
         args.add_argument(f"--{flag}", action="store_true")
     args = args.parse_args()
 
@@ -101,7 +103,7 @@ def main():
             print(served or f"http://{node}:{args.port}")
         return
 
-    found = []
+    found, theirs = [], []  # this machine's troubles, and those of the other offices' machines
     trouble = lambda what, fix: found.append((what, fix))
     up = f"sudo tailscale up --ssh --hostname={name} --operator={getpass.getuser()}"
     expires = when(me.get("KeyExpiry"))
@@ -140,11 +142,12 @@ def main():
                 if not peer:
                     if args.here:
                         continue
-                    trouble(f"{o['name']} is not on your Tailscale: it is signed out there, or in to another account.", there_up)
+                    theirs.append((f"{o['name']} is not on your Tailscale: it is signed out there, or in to another account.", there_up))
                 elif peer.get("Expired"):
-                    trouble(f"The sign-in of {o['name']} to Tailscale has expired.", f"{there_up} --force-reauth")
+                    theirs.append((f"The sign-in of {o['name']} to Tailscale has expired.", f"{there_up} --force-reauth"))
                 elif peer.get("UserID") != me.get("UserID") and "tag:office" not in (peer.get("Tags") or []):
-                    trouble(f"{o['name']} is on Tailscale under another account, so the two offices don't link.", f"{there_up} --force-reauth")
+                    theirs.append((f"{o['name']} is on Tailscale under another account, so the two offices don't link.", f"{there_up} --force-reauth"))
+    found = theirs if args.theirs else found if args.own else found + theirs
     for what, fix in found:
         print(f"{what}\n    {fix}")
     return 1 if found else 0

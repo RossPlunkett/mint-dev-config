@@ -12,6 +12,8 @@ toml() { python3 -c 'import tomllib,sys; d=tomllib.load(open(sys.argv[1],"rb"));
 is 'd=={"permissions":{"defaultMode":"bypassPermissions","denyInsteadOfPrompting":True},"skipDangerousModePermissionPrompt":True,"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}}' 'a new Claude file'
 toml 'd=={"approval_policy":"never","sandbox_mode":"danger-full-access"}' 'a new Codex file'
 [[ -z "$("$run")" ]] || no 'a second run changes nothing'
+"$run" --check || no 'the check finds fault with what was written'
+rm "$codex"; ! "$run" --check >/dev/null && [[ ! -e "$codex" ]] || no 'the check misses a file, or writes it'
 rm -rf "$tmp/claude" "$tmp/codex"; mkdir -p "$tmp/claude" "$tmp/codex"
 printf '{"model":"opus","permissions":{"allow":["Bash(ls:*)"],"defaultMode":"plan"}}' >"$claude"; chmod 600 "$claude"
 printf 'model = "x"\napproval_policy = "on-request"\n\n[profiles.a]\napproval_policy = "untrusted"\n' >"$codex"

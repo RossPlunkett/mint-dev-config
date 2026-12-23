@@ -339,6 +339,27 @@ echo connected >"$nv/drm/card0-eDP-1/status"; studio || fail 'a failed Android S
 [[ -e "$nv/studio" ]] || fail 'no Android Studio on a computer with a screen'
 pass 'NVIDIA driver and Android Studio go only where they belong'
 
+# The doctor looks at this computer: another one that is off or signed out is a remark. It names what is missing here.
+look="$work/look"; mkdir -p "$look/home/dev/lore/cli-skills/loredev" "$look/bin" "$look/office-codex"
+touch "$look/home/dev/lore/cli-skills/loredev/SKILL.md" "$look/lid"
+printf '{"offices":[{"name":"here","machine":"here","port":1},{"name":"off","machine":"off","port":2},{"name":"old","machine":"old","port":3}]}' >"$look/office-codex/codex.json"
+cat >"$look/bin/tailscale" <<'SH'
+#!/bin/sh
+[ "$1" = status ] && echo '{"BackendState":"Running","Self":{"DNSName":"here.t.ts.net.","UserID":1},"Peer":{"a":{"DNSName":"old.t.ts.net.","UserID":1,"Expired":true}}}'
+SH
+printf '#!/bin/sh\nexit 1\n' >"$look/bin/gh"; chmod +x "$look/bin"/*
+theirs="$(AGENT_OFFICE_CODEX="$look/office-codex" PATH="$look/bin:$PATH" "$ROOT/scripts/tailscale-check.py" --me here --theirs || true)"
+AGENT_OFFICE_CODEX="$look/office-codex" PATH="$look/bin:$PATH" "$ROOT/scripts/tailscale-check.py" --me here --own >/dev/null || fail 'another computer that is off is a trouble of this one'
+[[ "$theirs" == *'off is not on your Tailscale'* && "$theirs" == *'sign-in of old '* ]] || fail "what is wrong elsewhere is not said: $theirs"
+HOME="$look/home" CLAUDE_CONFIG_DIR="$look/home/.claude" CODEX_HOME="$look/home/.codex" PI_CODING_AGENT_DIR="$look/home/.pi/agent" \
+    LID_STATE="$look/lid" LOGIND_CONF="$look/none" PATH="$look/bin:$PATH" timeout -k 5s 60s "$ROOT/doctor.sh" >"$look/said" 2>&1 || true
+for line in 'MISS closing the lid' 'MISS agents never ask' 'MISS development skill loredev ' 'MISS sign-in: GitHub' 'MISS sign-in: Claude' 'MISS sign-in: Codex' 'MISS sign-in: Pi'; do
+    grep -q "^$line" "$look/said" || fail "doctor does not say: $line"
+done
+grep -Eq '^(ok  |info|MISS) render group' "$look/said" && grep -Eq '^(ok  |info|MISS) video group' "$look/said" || fail 'doctor does not look at the groups'
+[[ -z "$(find "$look/home/.claude" "$look/home/.codex" "$look/home/.agents" -print -quit 2>/dev/null)" ]] || fail 'doctor writes'
+pass 'doctor looks at this computer, and at what was set here'
+
 if command -v i3 >/dev/null 2>&1; then
     parser_output="$(i3 -C -c "$ROOT/dotfiles/i3/config" 2>&1)" || fail 'i3 configuration rejected'
     [[ "$parser_output" != *'ERROR: CONFIG:'* ]] || fail 'i3 configuration rejected'
