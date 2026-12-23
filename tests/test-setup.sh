@@ -56,6 +56,7 @@ shift; [[ "$1" != -q ]] || shift
 case "$1" in
     stop) [[ ! -s "$WORK/on/$2" ]] || kill "$(cat "$WORK/on/$2")" 2>/dev/null; rm -f "$WORK/on/$2" ;;
     is-active) [[ -e "$WORK/on/$2" ]] && echo active || { echo inactive; false; } ;;
+    enable) [[ ! -e "$WORK/no-startup" ]] ;;
 esac'
 stub loginctl 'case "$*" in *show-user*) [[ ! -e "$WORK/linger" ]] || echo yes ;; *enable-linger*) touch "$WORK/linger" ;; esac'
 stub systemd-run 'while (($#)); do
@@ -223,6 +224,15 @@ rm "$WORK/no-tailscale"
 setup '[sudo] password: =mine' || fail 'Tailscale later does not work:'
 works 'Tailscale later'
 pass 'without Tailscale the office runs, and it says what to type; run again it links'
+
+machine; touch "$WORK/no-startup"
+setup || fail 'without startup there is no office:'
+says 'The office attic is running.'; says 'It does not start by itself with the computer yet. Type agent-office startup on.'
+[[ "$(cat "$WORK/screen")" != *'as you chose'* && ! -e "$WORK/home/.config/systemd/user/agent-office-startup.service" ]] || fail 'what systemd did not take is said to be the person'"'"'s choice, or left behind:'
+rm "$WORK/no-startup"; touch "$WORK/home/.config/mint-dev-config/office-startup-off"
+setup '' || fail 'a run after startup off failed:'
+says 'as you chose'
+pass 'it says the office does not start with the computer, and as chosen only where the person chose it'
 
 machine; echo '{"x230":"red"}' >"$WORK/links"; rm "$WORK/home/.claude/.credentials.json"
 sed -i 's/"UserID": 1}, "Peer"/"UserID": 1, "KeyExpiry": "2099-01-01T00:00:00Z"}, "Peer"/' "$WORK/signed-in"

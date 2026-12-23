@@ -262,7 +262,8 @@ Comment=What the office needs of the desktop, made by agent-office startup on
 Exec=env "AGENT_OFFICE_MACHINE=$MACHINE" "AGENT_OFFICE_INSTALL_DIR=$INSTALL" "$SELF" startup login
 NoDisplay=true
 EOF
-  systemctl --user daemon-reload && systemctl --user enable -q "$STARTUP" || return 1
+  # What systemd did not take is not left to look on.
+  systemctl --user daemon-reload && systemctl --user enable -q "$STARTUP" || { rm -f "$STARTUP_FILE" "$LOGIN_FILE"; return 1; }
   # A user's services start at boot only for one who lingers; without that, at the login.
   lingers || loginctl --no-ask-password enable-linger 2>/dev/null || { [[ -t 0 ]] && sudo loginctl enable-linger "$(id -un)"; } || true
 }
@@ -930,7 +931,8 @@ cmd_setup() {
   [[ -z "$page" ]] || say "  From your other machines: $page"
   say "Sign in with the password you chose. The first time, say hello to the agent on the Intake floor. It asks you a few questions, and then you can put agents to work."
   if [[ -f "$STARTUP_FILE" ]]; then say "It starts by itself with the computer. Type agent-office stop to stop it until then, and agent-office startup off if it should not."
-  else say "It does not start by itself with the computer, as you chose. Type agent-office start, or agent-office startup on."; fi
+  elif [[ -e "$STARTUP_OFF" ]]; then say "It does not start by itself with the computer, as you chose. Type agent-office start, or agent-office startup on."
+  else say "It does not start by itself with the computer yet. Type agent-office startup on."; fi
   if ((${#NOTES[@]})); then
     say "" "Still to do:"
     printf -- '- %s\n' "${NOTES[@]}"
