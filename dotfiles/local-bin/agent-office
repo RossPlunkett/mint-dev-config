@@ -436,7 +436,8 @@ cmd_update() {
   git -C "$INSTALL" fetch origin "$BRANCH"
   may_link "${1:-}"
   # Stopped before any file of the clone changes: the running office loads its code and modules from it.
-  if ((was_running)); then cmd_stop; fi
+  # That stop is the update's, not the person's: one that fails leaves the office to the next login or start.
+  if ((was_running)); then cmd_stop; trap 'rm -f "$STOPPED"' EXIT; fi
   # A clone on another branch (an older install on main) moves to this one; it must only move forward.
   if [[ "$(git -C "$INSTALL" branch --show-current)" != "$BRANCH" ]]; then
     git -C "$INSTALL" merge-base --is-ancestor HEAD FETCH_HEAD \

@@ -254,8 +254,18 @@ update
 [[ -e "$unit_file" && "$("$prog" status)" == *'only once you log in'* ]] || fail 'update does not turn startup on, or does not say what is missing'
 rm "$work/no-linger"; update
 [[ "$("$prog" status)" == *'on: the office starts with the computer'* ]] || fail 'the next update does not put it right'
-rm -r "$install/.git"
 pass 'an update turns it on where nobody said off'
+
+# An update whose build fails stopped the office, but nobody did: a login brings it back.
+"$prog" start >/dev/null
+stub npm 'exit 1'
+if AGENT_OFFICE_REPO="$work/origin" "$prog" update --anyway >/dev/null 2>&1; then fail 'an update whose build failed succeeded'; fi
+[[ "$("$prog" status)" != *'you stopped it'* ]] || fail 'after a failed update status says the person stopped the office'
+login >/dev/null
+[[ "$(on)" == "$unit "* ]] || fail "after a failed update and a login there run: $(on)"
+"$prog" stop >/dev/null; stub npm ''
+rm -r "$install/.git"
+pass 'a failed update is no stop of the person'"'"'s'
 
 # ---- installing the voices: at boot for dictation alone, with the office where one hosts them ---------
 for command in ffmpeg uv; do stub "$command" ''; done
