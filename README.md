@@ -31,17 +31,21 @@ Log out and select **i3** at the login screen. Log out or reboot after Docker gr
 2. On the finished computer, in a terminal: `new-machine`. It shows one short line.
 3. On the new computer, open a terminal, type that line by hand, and then that computer's own password, once. When it says "Done", you can walk away from it. Do the same on every other new computer; they are set up at the same time.
 4. Back at the finished computer, approve the Tailscale page that opens for each. Then it installs everything over there by itself, which takes half an hour or more.
-5. When that is done it asks for the sign-ins, one after another: GitHub, Claude, Codex, Pi. Each opens its page here. `n` skips one. Then it asks for a password for the office, and makes it.
-6. At the end it takes back what it opened there, and says so. Restart the new computer when it suits you, and at the login screen choose **i3**, **bspwm** or plain **Cinnamon**, not Cinnamon (Wayland). At https://login.tailscale.com/admin/machines choose **Disable key expiry** from its menu.
+5. Long before that ends, it asks once whether you want to sign in now. On yes the pages open here one after another: GitHub, Claude, Codex, Pi. The code is on the screen and already in the clipboard: paste it, approve, and the next one comes. Claude's page shows a code instead: copy it, and it is taken from the clipboard. `n` leaves one for later.
+6. When the installation is done it asks for a password for the office, and makes it.
+7. At the end it takes back what it opened there, and says so. Restart the new computer when it suits you, and at the login screen choose **i3**, **bspwm** or plain **Cinnamon**, not Cinnamon (Wayland). At https://login.tailscale.com/admin/machines choose **Disable key expiry** from its menu.
 
-Stopped anywhere, type `new-machine` again: it goes on. `new-machine status` says how far each computer is and which are still open; `log <name>` shows what one did, `run <name> <command>` runs something there, `sign-in <name>` and `office <name>` do what was skipped, `finish <name>` closes one, and `close` lets no more in.
+Codes last 15 minutes, so no sign-in page opens before you say yes, and an expired code is offered anew once. If OpenAI's page says that sign-in by code is switched off, type `b`: Codex and Pi then go through the browser. An agent can run `new-machine sign-in <name> <which>` for you: it opens the page, says the code in one line, and ends when you have approved. Making an office stays yours.
+
+Stopped anywhere, type `new-machine` again: it goes on. `new-machine status` says how far each computer is and which are still open; `log <name>` shows what one did, `run <name> <command>` runs something there, `sign-in <name>` does the sign-ins that are missing and `sign-in <name> codex` that one, `office <name>` makes the office, `finish <name>` closes one, and `close` lets no more in.
 
 What it opens, and what is trusted:
 
 - **On the finished computer**, for three hours, a small web server on its own private networks, not on Tailscale or any public address. It gives a readable script, with nothing secret in it, to whoever has the four digits in the line; an address that guesses wrong five times is refused.
 - **On the new computer**, a key that works from the finished computer's address only, and sudo without a password. `finish` takes both back. If it never comes to that, both end by themselves after a day, also when the computer was off meanwhile. The key is made for this once and deleted here when the last computer is closed.
 - **The line itself is plain http.** Somebody who already controls your home network, its router or your Wi-Fi's traffic, could change the script on its way, as with any http download. Use it at home, not in a café. From then on everything goes over ssh, and only to the computer whose own key came with the line.
-- **The new computer is trusted with the sign-ins you approve for it.** It can have only the sign-in pages of Tailscale, GitHub, Claude and OpenAI opened here. Approve a page only while you are setting that computer up.
+- **The new computer is trusted with the sign-ins you approve for it.** It can have only the sign-in pages of Tailscale, GitHub, Claude and OpenAI opened here, at addresses written in `new-machine`; for Tailscale, Claude and OpenAI's browser sign-in, only the part that stands for its own sign-in comes from there. Approve a page only while you are setting that computer up, and only if it names GitHub CLI, Claude Code or Codex.
+- **A code** from there reaches the screen and the clipboard only if it looks exactly like one, and is taken out of the clipboard afterwards. A clipboard history, such as CopyQ's, may still list it; it is used up or expired by then. No code of Claude's and no token is shown, logged or kept here. While Claude's page is open, the clipboard is read to find its code.
 - **GitHub's sign-in** is kept in a file there that only you can read (`gh --insecure-storage`), because an office that starts before anybody logs in can't open the desktop's keyring.
 
 **Without another computer at hand**, on the new one itself, in this order:
