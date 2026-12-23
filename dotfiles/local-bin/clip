@@ -211,16 +211,23 @@ def beside(action, name=None, address=None, kind="", data=b"", patience=20):
     if name:
         command = [*ssh(name, address), shlex.join(command)]
     late = []
-    with memory(f"{kind} {len(data)}\n".encode() + data if data else b"") as into, memory() as said:
-        p = subprocess.Popen(command, stdin=into, stdout=subprocess.PIPE, stderr=said)
+    said = [b""]
+    def listen():
+        # Only the end of what it says on its errors: it could say without end.
+        while chunk := p.stderr.read1(65536):
+            said[0] = (said[0] + chunk)[-5000:]
+    with memory(f"{kind} {len(data)}\n".encode() + data if data else b"") as into:
+        p = subprocess.Popen(command, stdin=into, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        listener = threading.Thread(target=listen, daemon=True)
+        listener.start()
         timer = threading.Timer(patience, lambda: (late.append(1), p.kill()))
         timer.start()
         out = p.stdout.read(LIMIT + 100_000)
         p.stdout.close()
         code = p.wait()
         timer.cancel()
-        said.seek(0)
-        why = plain(said.read(5000).decode(errors="replace")).strip().splitlines()
+        listener.join(2)
+        why = plain(said[0].decode(errors="replace")).strip().splitlines()
     if late:
         raise Failed("it does not answer")
     head = re.search(rb"(?:^|\n)" + mark.encode() + rb" ([a-z]+) (text|image|-) (\d{1,9})\n", out)

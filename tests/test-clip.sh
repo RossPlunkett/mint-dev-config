@@ -32,6 +32,7 @@ for a; do case "$a" in HostName=*) at="${a#*=}" ;; HostKeyAlias=*) alias="${a#*=
     { echo 'Host key verification failed.' >&2; exit 255; }
 [[ ! -e "$work/$name/refuses" ]] || { printf 'Permission denied\033]0;x\007 (publickey).\n' >&2; exit 255; }
 [[ ! -e "$work/$name/waits" ]] || sleep 2
+[[ ! -e "$work/$name/noisy" ]] || head -c 30000000 /dev/zero >&2
 [[ ! -e "$work/$name/bin" ]] || path="$work/$name/bin"
 echo 'a greeting from its bashrc'
 set -o pipefail
@@ -132,6 +133,8 @@ head -c 20000001 /dev/zero | tr '\0' a >"$work/big"
 refused 'more than 20 MB' clip to oak <"$work/big"
 holds :42 UTF8_STRING "$work/big"; refused 'more than 20 MB' clip from elm </dev/null
 holds :42 UTF8_STRING "$text"; : >"$work/elm/breaks"; refused 'broke halfway' clip from elm </dev/null; rm "$work/elm/breaks"
+holds :42 UTF8_STRING "$text"; : >"$work/elm/noisy"; (ulimit -f 20000; clip from elm --print >"$got" 2>/dev/null) || fail 'what a machine says on its errors fills this one'
+same "$text" "$got" 'a noisy machine'; rm "$work/elm/noisy"
 holds :42; rmdir "$work/boards/:42"; refused 'does not let clip in' clip from elm </dev/null; mkdir "$work/boards/:42"
 pass 'when the source is empty, too big, broken or of another kind, no clipboard changes'
 
