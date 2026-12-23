@@ -13,7 +13,10 @@ export HOME="$work/home" PATH="$work/bin:$PATH" WORK="$work" AGENT_OFFICE_MACHIN
 stub() { printf '#!/usr/bin/env bash\n%s\n' "$2" >"$work/bin/$1"; chmod +x "$work/bin/$1"; }
 # Every unit is a file in $work/on while it runs. The office's holds the process it is. One in $work/activating waits
 # to be started again after a crash.
-mkdir "$work/on" "$work/activating"
+mkdir "$work/on" "$work/activating" "$work/failed"
+# Never this machine's own: it would really start things at boot here.
+stub loginctl 'echo "loginctl $*" >>"$WORK/calls"
+case "$*" in *show-user*) [[ ! -e "$WORK/linger" ]] || echo yes ;; *enable-linger*) [[ ! -e "$WORK/no-linger" ]] && touch "$WORK/linger" ;; esac'
 stub systemctl 'echo "$*" >>"$WORK/calls"
 shift; [[ "$1" == -q ]] && shift; verb="$1"; shift
 for unit in "$@"; do
@@ -22,6 +25,7 @@ for unit in "$@"; do
         stop) [[ ! -s "$WORK/on/$unit" ]] || kill -TERM "$(cat "$WORK/on/$unit")"; rm -f "$WORK/on/$unit" "$WORK/activating/$unit" ;;
         is-active) [[ ! -e "$WORK/activating/$unit" ]] || { echo activating; exit 3; }
             [[ -e "$WORK/on/$unit" ]] && echo active || { echo inactive; exit 3; } ;;
+        is-failed) [[ -e "$WORK/failed/$unit" ]] && echo failed || { echo inactive; exit 1; } ;;
     esac
 done'
 fail() { printf 'not ok - %s\n' "$1" >&2; exit 1; }
@@ -65,7 +69,7 @@ stub curl 'for f in "$WORK"/on/agent-office-masterpad.service; do [[ -e "$f" && 
 stub tailscale 'cat "$WORK/tailscale"'
 echo '{"BackendState": "NeedsLogin"}' >"$work/tailscale"
 export AGENT_OFFICE_MACHINE=masterpad
-unit=agent-office-masterpad.service keys=agent-office-voice-keys.service
+unit=agent-office-masterpad.service startup=agent-office-startup.service keys=agent-office-voice-keys.service
 install="$HOME/agent-office-masterpad" data="$HOME/.agent-office-masterpad"
 mkdir -p "$install/dist/server/server" "$data/.agent-office" "$HOME/.config/systemd/user"
 touch "$install/dist/server/server/cli.js"
@@ -128,7 +132,7 @@ printf '[Unit]\nConditionPathExists=%s/.agent-office/voice.json\n' "$data" >"$HO
 : >"$work/calls"
 office stop >/dev/null
 [[ -z "$(on)" ]] || fail "after stop there run: $(on)"
-[[ "$(grep ' stop ' "$work/calls" | tr '\n' ',')" == "--user stop $keys,--user stop $unit,--user stop voice-speak.service voice-listen.service," ]] || fail "stopped in this order: $(cat "$work/calls")"
+[[ "$(grep ' stop ' "$work/calls" | tr '\n' ',')" == "--user stop $startup,--user stop $keys,--user stop $unit,--user stop voice-speak.service voice-listen.service," ]] || fail "stopped in this order: $(cat "$work/calls")"
 [[ "$(office)" == *stopped*'voices    off'* ]] || fail "status after stop says: $(office)"
 ! grep -qE 'enable|WantedBy' "$work/calls" "$work/runs" || fail 'something was put in startup'
 pass 'the voices, speech to text and the number pad start and stop with the office that hosts them'
@@ -151,6 +155,91 @@ rm "$work/activating/$unit" "$work/on/$unit"
 wait "$waiting"
 [[ -z "$(on)" ]] || fail "after the last crash there run: $(on)"
 pass 'the voices go when the office ends for good, and stay for a crash it is started again from'
+
+# ---- with the computer -------------------------------------------------------------------------------
+boot() { # what systemd does with the startup service: active while it runs, failed when it fails
+    rm -f "$work/failed/$startup"
+    (AGENT_OFFICE_BOOT_WAIT=0.1 "$prog" startup boot >"$work/boot" 2>&1 9>&- & echo $! >"$work/on/$startup"
+     wait $! || touch "$work/failed/$startup"; rm -f "$work/on/$startup") &
+    booting=$!
+    sleep 0.3
+}
+login() { DISPLAY=:0 "$prog" startup login; }
+starts() { wc -l <"$work/runs"; }
+unit_file="$HOME/.config/systemd/user/$startup" login_file="$HOME/.config/autostart/agent-office.desktop"
+: >"$work/calls"
+[[ "$("$prog" startup)" == *off* ]] || fail 'startup is on before anything turned it on'
+"$prog" startup on >/dev/null
+grep -q "^ExecStart=\"$prog\" startup boot" "$unit_file" && grep -q "$prog\" startup login" "$login_file" || fail 'startup on made no service or no login entry'
+grep -qxF -- "--user enable -q $startup" "$work/calls" && [[ -e "$work/linger" ]] || fail "startup on asked for: $(cat "$work/calls")"
+[[ "$("$prog" startup)" == *'on: the office starts with the computer' && -z "$(on)" ]] || fail 'startup on does not say so, or started something'
+if command -v systemd-analyze >/dev/null; then
+    wrong="$(systemd-analyze --user verify "$unit_file" 2>&1 | grep "$startup" || true)"
+    [[ -z "$wrong" ]] || fail "systemd does not like it: $wrong"
+fi
+
+# Nobody logs in: the office and its voices, without the number pad, which has no desktop yet. Then somebody does.
+rm "$HOME/.local/state/agent-office/stopped"
+rm -f "$work/args"; : >"$work/runs"
+boot; wait "$booting"
+[[ "$(on)" == "$unit voice-listen.service voice-speak.service " ]] || fail "at boot there run: $(on)"
+login >/dev/null
+[[ "$(on)" == "$unit $all " && "$(starts)" == 1 ]] || fail "after the login there run: $(on)"
+grep -qxF -- '--user import-environment DISPLAY' "$work/calls" || fail 'the number pad does not get the desktop'
+pass 'the office starts with the computer, and a login later adds what needs the desktop'
+
+# Stopped, it stays off through a login, until the computer starts again.
+"$prog" stop >/dev/null
+login; boot; wait "$booting"
+[[ -z "$(on)" ]] || fail "after stop and a login there run: $(on)"
+[[ "$("$prog" status)" == *'you stopped it'* ]] || fail 'status does not say that it was stopped'
+echo another-start >"$HOME/.local/state/agent-office/stopped"
+rm -f "$work/args"; : >"$work/runs"
+boot; login >/dev/null & login >/dev/null; "$prog" start >/dev/null; wait
+[[ "$(on)" == "$unit $all " && "$(starts)" == 1 ]] || fail "started from everywhere at once, $(starts) offices started, and there run: $(on)"
+pass 'stop holds until the next start of the computer, and starts at once make one office'
+
+# No password yet: it waits, says so, and comes up when there is one, with the number pad of who is logged in.
+"$prog" stop >/dev/null; rm "$HOME/.local/state/agent-office/stopped" "$data/password" "$work/args"; : >"$work/runs"
+boot; login >/dev/null & logged=$!
+[[ "$("$prog" status)" == *'as soon as it has a password'* && "$(starts)" == 0 ]] || fail "without a password status says: $("$prog" status)"
+printf 'long enough\nlong enough\n' | "$prog" password >/dev/null
+wait "$booting" "$logged"
+[[ "$(on)" == "$unit $all " && "$(starts)" == 1 ]] || fail "with a password there run: $(on)"
+boot; "$prog" stop >/dev/null
+rm "$data/password"; rm "$HOME/.local/state/agent-office/stopped"
+boot; "$prog" stop >/dev/null; wait "$booting"
+[[ -z "$(on)" ]] || fail 'stop does not stop what waits for a password'
+printf 'long enough' >"$data/password"
+pass 'an office without a password comes up as soon as it has one'
+
+# One that is down for good at boot is left down, and status says where to look.
+rm "$HOME/.local/state/agent-office/stopped" "$work/args"
+mv "$work/bin/systemd-run" "$work/systemd-run"; stub systemd-run 'echo "$*" >>"$WORK/runs"'
+boot; wait "$booting" || true
+: >"$work/runs"; login
+[[ "$(starts)" == 0 && "$("$prog" status)" == *'did not come up with the computer'* ]] || fail "a broken office: $("$prog" status)"
+mv "$work/systemd-run" "$work/bin/systemd-run"; rm "$work/failed/$startup"
+pass 'an office that cannot start at boot stays down, and status says so'
+
+# Off is the person's: an update leaves it, and one set up before this gets it on.
+"$prog" startup off >/dev/null
+[[ ! -e "$unit_file" && ! -e "$login_file" && "$("$prog" startup)" == *off* ]] || fail 'startup off leaves something'
+git init -q -b dev "$work/origin"
+git -C "$work/origin" -c user.name=t -c user.email=t@t commit -q --allow-empty -m office
+git clone -q "$work/origin" "$work/clone"; mv "$work/clone/.git" "$install/.git"; echo dist >>"$install/.git/info/exclude"
+stub npm ''
+update() { AGENT_OFFICE_REPO="$work/origin" "$prog" update --anyway >/dev/null 2>&1 || fail 'update failed'; }
+update
+[[ ! -e "$unit_file" ]] || fail 'update turned startup on again'
+rm "$HOME/.config/mint-dev-config/office-startup-off" "$work/linger"; touch "$work/no-linger"
+stub sudo 'exit 1'
+update
+[[ -e "$unit_file" && "$("$prog" status)" == *'only once you log in'* ]] || fail 'update does not turn startup on, or does not say what is missing'
+rm "$work/no-linger"; update
+[[ "$("$prog" status)" == *'on: the office starts with the computer'* ]] || fail 'the next update does not put it right'
+rm -r "$install/.git"
+pass 'an update turns it on where nobody said off'
 
 # ---- installing the voices: at boot for dictation alone, with the office where one hosts them ---------
 for command in ffmpeg uv; do stub "$command" ''; done

@@ -57,6 +57,7 @@ case "$1" in
     stop) [[ ! -s "$WORK/on/$2" ]] || kill "$(cat "$WORK/on/$2")" 2>/dev/null; rm -f "$WORK/on/$2" ;;
     is-active) [[ -e "$WORK/on/$2" ]] && echo active || { echo inactive; false; } ;;
 esac'
+stub loginctl 'case "$*" in *show-user*) [[ ! -e "$WORK/linger" ]] || echo yes ;; *enable-linger*) touch "$WORK/linger" ;; esac'
 stub systemd-run 'while (($#)); do
     case "$1" in --unit=*) unit="${1#*=}"; shift ;; -E) [[ "$2" == PATH=* ]] || export "$2"; shift 2 ;; -p) shift 2 ;; -*) shift ;; *) break ;; esac
 done
@@ -134,7 +135,8 @@ works() { # one office, one entry, one repository, and all of it as it should be
     [[ "$(cat "$WORK/args")" == 'bin/agent-office.js --port 5101 --host tailnet --no-open' ]] || fail "$1: the office runs as $(cat "$WORK/args")"
     grep -q '"mode": "on"' "$WORK/home/.agent-office-attic/.agent-office/voice.json" || fail "$1: the voice is not on"
     [[ "$(cat "$WORK/profile")" == 'attic 5101 Me/agent-office-data-attic' ]] || fail "$1: no profile of the machine"
-    says 'The office attic is running.'
+    [[ -e "$WORK/linger" && "$(cat "$WORK/home/.config/systemd/user/agent-office-startup.service")" == *"$prog\" startup boot"* ]] || fail "$1: it does not start with the computer"
+    says 'The office attic is running.'; says 'It starts by itself with the computer.'
 }
 
 machine

@@ -11,8 +11,9 @@
 #                                 A version that links over Tailscale only is refused while Tailscale isn't up here or an
 #                                 office isn't on it; --anyway takes it nevertheless
 #   agent-office start | run      start the office in the background on this machine's port
-#   agent-office stop | exit | quit   stop the office and its agents (saved work is kept)
+#   agent-office stop | exit | quit   stop the office and its agents (saved work is kept), until the computer starts again
 #   agent-office restart          stop, then start
+#   agent-office startup [on|off]     whether the office starts with the computer: on, unless you turn it off
 #   agent-office status           whether it runs, where, and its install
 #   agent-office password         set the sign-in password (typed twice, not echoed, at least 8 characters); kept in the
 #                                 office's state folder, mode 600, and used by every start
@@ -24,16 +25,21 @@
 #   agent-office machine          this machine's id, if it has an office: from its own file or the table below
 #
 # An office that hosts the voices (agent-office voice host) has them with it: the voices, speech to text and the
-# number pad start and stop with the office, here and nowhere else, never at boot or login. Status shows them. Where the
-# office is a unit (masterpad) they also stop when it ends by itself, but not for a crash it is started again from.
+# number pad start and stop with the office, here and nowhere else. Status shows them. They also stop when the office ends
+# by itself, but not for a crash it is started again from.
+#
+# The office starts with the computer, whether or not anybody logs in: a small service of systemd's user manager
+# (agent-office-startup.service, which lingering starts at boot) runs what start does, and waits where something is missing.
+# At a login ~/.config/autostart adds what needs the desktop: the number pad. install, update and setup turn both on;
+# startup off is remembered, and they leave it.
 #
 # The port, install directory, state and data belong to the machine, not the program. A machine that was set up with
 # agent-office setup has them in ~/.config/mint-dev-config/office (its name, its port and how far setup came), whatever
 # computer it is. The two from before that are in the table below, by DMI product ("ThinkPad X230" -> x230, "Alienware
 # m15 R3" -> masterpad). AGENT_OFFICE_MACHINE names one of either. An office
 # started by hand from the same install directory is found and stopped too; nothing else is touched,
-# and the development checkout (~/dev/new-agent-office) is never run as an office. On masterpad, where this program is
-# also called office, the office is a unit of systemd's user manager and is started again if it crashes.
+# and the development checkout (~/dev/new-agent-office) is never run as an office. The office is a unit of systemd's user
+# manager and is started again if it crashes. On masterpad this program is also called office.
 #
 # Overrides (for tests): AGENT_OFFICE_MACHINE, AGENT_OFFICE_INSTALL_DIR, AGENT_OFFICE_REPO, AGENT_OFFICE_BRANCH.
 set -euo pipefail
@@ -43,7 +49,7 @@ die() { printf 'agent-office: %s\n' "$*" >&2; exit 1; }
 
 # ---- the machine's office -------------------------------------------------------------------------
 # Each entry: port, the host an office from before Tailscale listened on, install clone, branch, office state (AGENT_OFFICE_HOME), floors' clones, extra flags; UNIT, the
-# systemd user unit it runs as (without one, a background process); NEEDS_PASSWORD=1, no start before one is chosen.
+# systemd user unit it runs as; NEEDS_PASSWORD=1, no start before one is chosen.
 OWN_FILE="$HOME/.config/mint-dev-config/office"
 own() { sed -n "s/^$1=//p" "$OWN_FILE" 2>/dev/null | tail -n 1; }
 # The other offices look for the name on Tailscale too, so it is a host name.
@@ -76,6 +82,7 @@ case "$MACHINE" in
     # This machine runs no n8n: the office never checks for it, and every start uses the built-in path.
     EXTRA_ENV=(AGENT_OFFICE_MACHINE=x230 AGENT_OFFICE_N8N=off)
     EXTRA_ARGS=(--max-workers 2 --no-open)
+    UNIT=agent-office-x230.service
     ;;
   masterpad)
     PORT=5000
@@ -160,7 +167,8 @@ is_up() { curl -s -o /dev/null -m 2 "http://localhost:$PORT/"; }
 
 # Whether an office runs, or its unit is about to start it again.
 # (is-active says activating with status 3, which pipefail would make a failure of any pipe it is in.)
-running() { [[ -n "$(office_pids)" ]] || { [[ -n "${UNIT:-}" && "$(systemctl --user is-active "$UNIT" 2>/dev/null)" =~ ^(active|activating)$ ]]; }; }
+unit_state() { systemctl --user is-active "$1" 2>/dev/null || true; }
+running() { [[ -n "$(office_pids)" || "$(unit_state "$UNIT")" =~ ^(active|activating)$ ]]; }
 
 # ---- the voices, where this office hosts them ------------------------------------------------------
 VOICES=(voice-speak.service voice-listen.service)
@@ -178,7 +186,8 @@ desktop_env() {
 voices_start() {
   hosts_voices || return 0
   local units=("${VOICES[@]}") unit
-  if own_keys; then units+=("$KEYS"); fi
+  # At boot there is no desktop yet, whose keys they are: the login brings them.
+  if own_keys && ((!AT_BOOT)); then units+=("$KEYS"); fi
   desktop_env
   # An older install, or an office whose voices were moved here, put them in startup: they come with the office now.
   systemctl --user disable -q "${VOICES[@]}" 2>/dev/null || true
@@ -198,7 +207,6 @@ voices_stop() {
 # done, or failed too often), the voices go with it; an office that systemd or somebody starts again keeps them. Which it
 # is, is only known a moment later, so that is waited for outside the unit, which couldn't go on meanwhile.
 office_ended() {
-  [[ -n "${UNIT:-}" ]] || return 0
   if [[ "${1:-}" != wait ]]; then
     exec systemd-run --user --quiet --collect -E AGENT_OFFICE_MACHINE="$MACHINE" -E AGENT_OFFICE_INSTALL_DIR="$INSTALL" "$SELF" ended wait
   fi
@@ -215,6 +223,109 @@ office_ended() {
   voices_stop
 }
 
+# ---- with the computer ----------------------------------------------------------------------------
+STARTUP=agent-office-startup.service
+STARTUP_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$STARTUP"
+LOGIN_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/agent-office.desktop"
+# The person's own no, which install, update and setup leave as it is.
+STARTUP_OFF="$HOME/.config/mint-dev-config/office-startup-off"
+# Which start of the computer the office was stopped in: until the next one it stays off.
+STOPPED="$STATE/stopped"
+AT_BOOT=0
+this_boot() { cat /proc/sys/kernel/random/boot_id; }
+stopped_here() { [[ -f "$STOPPED" && "$(cat "$STOPPED")" == "$(this_boot)" ]]; }
+lingers() { [[ "$(loginctl show-user "$(id -un)" --property=Linger --value 2>/dev/null)" == yes ]]; }
+
+startup_on() {
+  mkdir -p "$(dirname "$STARTUP_FILE")" "$(dirname "$LOGIN_FILE")"
+  # simple, so that nothing waits for it, not a login either.
+  cat >"$STARTUP_FILE" <<EOF
+[Unit]
+Description=Starts the Agent Office on $MACHINE with the computer (agent-office startup off)
+
+[Service]
+Type=simple
+Environment="AGENT_OFFICE_MACHINE=$MACHINE" "AGENT_OFFICE_INSTALL_DIR=$INSTALL"
+ExecStart="$SELF" startup boot
+
+[Install]
+WantedBy=default.target
+EOF
+  # Cinnamon reads this folder itself, bspwm and i3 through dex.
+  cat >"$LOGIN_FILE" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Agent Office
+Comment=What the office needs of the desktop, made by agent-office startup on
+Exec=env "AGENT_OFFICE_MACHINE=$MACHINE" "AGENT_OFFICE_INSTALL_DIR=$INSTALL" "$SELF" startup login
+NoDisplay=true
+EOF
+  systemctl --user daemon-reload && systemctl --user enable -q "$STARTUP" || return 1
+  # A user's services start at boot only for one who lingers; without that, at the login.
+  lingers || loginctl --no-ask-password enable-linger 2>/dev/null || { [[ -t 0 ]] && sudo loginctl enable-linger "$(id -un)"; } || true
+}
+
+# What install, update and setup do: on, unless the person said off. Never in the way of the office itself.
+startup_default() {
+  [[ ! -e "$STARTUP_OFF" ]] || return 0
+  startup_on || say "The office will not start with the computer yet. Type: agent-office startup on"
+}
+
+startup_off() {
+  systemctl --user disable -q "$STARTUP" 2>/dev/null || true
+  systemctl --user stop "$STARTUP" 2>/dev/null || true
+  rm -f "$STARTUP_FILE" "$LOGIN_FILE"
+  systemctl --user daemon-reload || true
+}
+
+startup_says() {
+  if [[ ! -f "$STARTUP_FILE" ]]; then say "off (to turn it on: agent-office startup on)"
+  elif lingers; then say "on: the office starts with the computer"
+  else say "on, but only once you log in. For before that: sudo loginctl enable-linger $(id -un)"; fi
+}
+
+startup_failed() { [[ "$(systemctl --user is-failed "$STARTUP" 2>/dev/null)" == failed ]]; }
+waits_for_password() { ((${NEEDS_PASSWORD:-0})) && [[ ! -s "$PASSFILE" ]]; }
+
+# The service, at boot. Neither the network nor Tailscale is waited for: the office takes them when they come.
+startup_boot() {
+  AT_BOOT=1
+  while waits_for_password; do sleep "${AGENT_OFFICE_BOOT_WAIT:-5}"; done
+  if stopped_here; then return 0; fi
+  cmd_start
+}
+
+# The desktop, at a login. An office that is still starting, or waits for its password, is the service's: after that.
+startup_login() {
+  desktop_env
+  while [[ "$(unit_state "$STARTUP")" == active ]]; do sleep 2; done
+  if stopped_here || waits_for_password; then return 0; fi
+  if ! running && startup_failed; then return 0; fi
+  cmd_start
+}
+
+cmd_startup() {
+  need_machine
+  case "${1:-}" in
+    "") say "startup   $(startup_says)" ;;
+    on)
+      [[ -f "$INSTALL/dist/server/server/cli.js" ]] || die "not built: run agent-office install"
+      startup_on || die "systemd did not take it (see above)"
+      rm -f "$STARTUP_OFF"
+      say "startup   $(startup_says)"
+      ;;
+    off)
+      mkdir -p "$(dirname "$STARTUP_OFF")"
+      touch "$STARTUP_OFF"
+      startup_off
+      say "The office does not start with the computer any more. What runs now goes on."
+      ;;
+    boot) startup_boot ;;
+    login) startup_login ;;
+    *) die "startup takes on or off" ;;
+  esac
+}
+
 # ---- commands -------------------------------------------------------------------------------------
 cmd_status() {
   need_machine
@@ -227,7 +338,14 @@ cmd_status() {
     say "office    running (PID ${pids// /,}) at http://localhost:$PORT/"
   else
     say "office    stopped (port $PORT)"
+    # Why it isn't there, where it should have come by itself.
+    if [[ "$(unit_state "$STARTUP")" == active ]]; then
+      if waits_for_password; then say "          it starts as soon as it has a password: agent-office password"
+      else say "          it is starting now"; fi
+    elif stopped_here; then say "          you stopped it; it comes back when the computer starts again, or with: agent-office start"
+    elif startup_failed; then say "          it did not come up with the computer. Why: agent-office logs"; fi
   fi
+  say "startup   $(startup_says)"
   local wrong page
   if wrong="$(tailscale_check)"; then
     page="$(tailscale_check --page)"
@@ -237,7 +355,7 @@ cmd_status() {
     say "  ${wrong//$'\n'/$'\n'  }"
     say "  or let this do it: agent-office tailscale"
   fi
-  if ((${NEEDS_PASSWORD:-0})) && [[ ! -s "$PASSFILE" ]]; then say "password  not set: agent-office password"; fi
+  if waits_for_password; then say "password  not set: agent-office password"; fi
   if hosts_voices; then
     local row
     for row in "voices    ${VOICES[0]}" "speech    ${VOICES[1]}" "numberpad $KEYS"; do
@@ -285,6 +403,7 @@ cmd_install() {
   install_cli
   install_tools
   voice_keys
+  startup_default
   tailscale_check --links || say "The office runs without that, but links to no other: agent-office tailscale"
   say "installed. Start it with: agent-office start"
 }
@@ -332,6 +451,7 @@ cmd_update() {
   install_tools || say "worker tools not complete (they need sudo): run agent-office install in a terminal"
   # The number pad's program, if it runs, goes on with the new version.
   systemctl --user try-restart agent-office-voice-keys.service 2>/dev/null || true
+  startup_default
   say "updated to $(git -C "$INSTALL" log -1 --format='%h %s')"
   if ((was_running)); then cmd_start; else say "the office was not running; start it with agent-office start"; fi
 }
@@ -348,6 +468,15 @@ cmd_serve() {
   need_machine
   cd "$INSTALL"
   use_node
+  # What a terminal has from .bashrc and a unit has not: the person's own keys, kept outside Git.
+  if [[ -r "$HOME/.config/mint-dev-config/private.env" ]]; then
+    set +eu -a
+    # shellcheck disable=SC1091
+    source "$HOME/.config/mint-dev-config/private.env"
+    set -eu +a
+  fi
+  # Started before anybody logged in, it is told where the desktop will be, for windows its agents open later.
+  export DISPLAY="${DISPLAY:-:0}"
   if [[ -s "$PASSFILE" ]]; then AGENT_OFFICE_PASSWORD="$(cat "$PASSFILE")"; export AGENT_OFFICE_PASSWORD; fi
   # Never without a sign-in, whatever the environment says.
   if ((${NEEDS_PASSWORD:-0})); then
@@ -361,50 +490,61 @@ cmd_serve() {
 
 cmd_start() {
   need_machine
+  local kept=() wait=90
   [[ -f "$INSTALL/dist/server/server/cli.js" ]] || die "not built: run agent-office install"
+  rm -f "$STOPPED"
   if [[ -n "$(office_pids)" ]]; then
     say "already running at http://localhost:$PORT/ (no second office started)"
     voices_start
     return 0
   fi
-  if ((${NEEDS_PASSWORD:-0})) && [[ ! -s "$PASSFILE" ]]; then
+  if waits_for_password; then
     die "it can be reached from your other machines, so it needs a password first: agent-office password"
   fi
   mkdir -p "$STATE" "$OFFICE_HOME" "$PROJECTS"
   (
     exec 9>"$STATE/lock"
     flock -w 10 9 || die "another agent-office command is busy"
-    if [[ -n "${UNIT:-}" ]]; then
-      desktop_env
-      systemctl --user stop "$UNIT" 2>/dev/null || true
-      # Not a unit file: nothing is left of it when it stops, and nothing starts it at boot. The PATH is a terminal's.
-      # One that fails five times in two minutes (its port taken, a broken build) stays down instead of looping hot.
-      systemd-run --user --quiet --collect --unit="$UNIT" --description="Agent Office on $MACHINE" \
-        -p Restart=on-failure -p RestartSec=5 -p TimeoutStopSec=40 \
-        -p StartLimitIntervalSec=120 -p StartLimitBurst=5 -p ExecStopPost="-$SELF ended" \
-        -p StandardOutput="append:$LOG" -p StandardError="append:$LOG" \
-        -E PATH="$HOME/.local/bin:$HOME/.opencode/bin:/home/linuxbrew/.linuxbrew/bin:$HOME/.bun/bin:/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin" \
-        -E AGENT_OFFICE_MACHINE="$MACHINE" -E AGENT_OFFICE_INSTALL_DIR="$INSTALL" "$SELF" serve 9>&-
-    else
-      AGENT_OFFICE_MACHINE="$MACHINE" setsid nohup "$SELF" serve >>"$LOG" 2>&1 </dev/null 9>&- &
-    fi
+    # The computer's start and a login, or somebody's own start, may come at once: the second finds the first one's.
+    [[ "$(unit_state "$UNIT")" != active && -z "$(office_pids)" ]] || exit 0
+    desktop_env
+    systemctl --user stop "$UNIT" 2>/dev/null || true
+    # Only where no password is needed (x230): how this terminal has it opened.
+    if ((!${NEEDS_PASSWORD:-0})) && [[ -n "${AGENT_OFFICE_UNLOCKED:-}" ]]; then kept+=(-E AGENT_OFFICE_UNLOCKED); fi
+    # Not a unit file: nothing is left of it when it stops. The PATH is a terminal's.
+    # One that fails five times in two minutes (its port taken, a broken build) stays down instead of looping hot.
+    systemd-run --user --quiet --collect --unit="$UNIT" --description="Agent Office on $MACHINE" \
+      -p Restart=on-failure -p RestartSec=5 -p TimeoutStopSec=40 \
+      -p StartLimitIntervalSec=120 -p StartLimitBurst=5 -p ExecStopPost="-$SELF ended" \
+      -p StandardOutput="append:$LOG" -p StandardError="append:$LOG" \
+      -E PATH="$HOME/.local/bin:$HOME/.opencode/bin:/home/linuxbrew/.linuxbrew/bin:$HOME/.bun/bin:/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin" \
+      -E AGENT_OFFICE_MACHINE="$MACHINE" -E AGENT_OFFICE_INSTALL_DIR="$INSTALL" "${kept[@]}" "$SELF" serve 9>&-
   )
-  for ((i = 0; i < 90; i++)); do
+  # A computer that has just started has a busy disk; there it is only given up on once it is down for good.
+  if ((AT_BOOT)); then wait=900; fi
+  for ((i = 0; i < wait; i++)); do
     if is_up; then
       say "running at http://localhost:$PORT/ (log: $LOG)"
       voices_start
       return 0
     fi
+    if ((AT_BOOT)) && [[ ! "$(unit_state "$UNIT")" =~ ^(active|activating)$ ]]; then break; fi
     sleep 1
   done
+  # Stopped meanwhile, by somebody.
+  if stopped_here; then return 0; fi
   # It would go on trying for as long as the machine is on.
-  if [[ -n "${UNIT:-}" ]]; then systemctl --user stop "$UNIT" 2>/dev/null || true; fi
-  die "the office did not answer on port $PORT within 90 s; see $LOG"
+  systemctl --user stop "$UNIT" 2>/dev/null || true
+  die "the office did not come up on port $PORT; see $LOG"
 }
 
 cmd_stop() {
   need_machine
   local pids
+  mkdir -p "$STATE"
+  this_boot >"$STOPPED"
+  # Where it only waits to start, that is what stops.
+  systemctl --user stop "$STARTUP" 2>/dev/null || true
   if ! running; then
     say "not running"
     if hosts_voices && own_keys; then systemctl --user stop "$KEYS" || true; fi
@@ -414,7 +554,7 @@ cmd_stop() {
   say "stopping the office and its agents (saved work is kept)"
   # The number pad first, while there is an office to take what was just said.
   if hosts_voices && own_keys; then systemctl --user stop "$KEYS" || true; fi
-  if [[ -n "${UNIT:-}" ]]; then systemctl --user stop "$UNIT" 2>/dev/null || true; fi
+  systemctl --user stop "$UNIT" 2>/dev/null || true
   # Whatever was started by hand from the same install.
   pids=$(office_pids)
   # shellcheck disable=SC2086
@@ -445,7 +585,8 @@ cmd_password() {
   rm -f "$PASSFILE"
   (umask 077; printf '%s' "$first" >"$PASSFILE")
   say "password saved in $PASSFILE"
-  if running; then cmd_stop; cmd_start; fi
+  if running; then cmd_stop; cmd_start
+  elif [[ "$(unit_state "$STARTUP")" == active ]]; then say "The office starts now."; fi
 }
 
 cmd_logs() {
@@ -525,7 +666,7 @@ free_port() {
   die "no free port between 5100 and 5199"
 }
 
-RESERVED='^(generic|head|pie|inspiron|raspberrypi|railway-1|x230|masterpad|5379|voice-keys|data|data-.*)$'
+RESERVED='^(generic|head|pie|inspiron|raspberrypi|railway-1|x230|masterpad|5379|voice-keys|startup|data|data-.*)$'
 why_not_name() {
   if [[ ! "$1" =~ $NAME_RULE || ! "$1" =~ [a-z] ]]; then say "Use only small letters, digits and hyphens, at most 40, with a letter or digit at both ends and at least one letter."
   elif [[ "$1" =~ $RESERVED ]] || [[ "$1" == "$TAKEN" ]] || codex_says taken "$1"; then say "$1 is taken. Choose another name."
@@ -755,6 +896,7 @@ cmd_setup() {
     if setup_tools; then keep tools yes
     else NOTES+=("The browser and Blender for the agents are not complete. The office works without them. To try again, type: agent-office setup"); fi
   fi
+  startup_default
   cmd_start
   setup_voice
   if [[ "$(tailscale_check --state)" == Running ]]; then
@@ -777,7 +919,8 @@ cmd_setup() {
   say "  On this computer:         http://localhost:$PORT/"
   [[ -z "$page" ]] || say "  From your other machines: $page"
   say "Sign in with the password you chose. The first time, say hello to the agent on the Intake floor. It asks you a few questions, and then you can put agents to work."
-  say "It does not start by itself with the computer. Type agent-office start, and agent-office stop."
+  if [[ -f "$STARTUP_FILE" ]]; then say "It starts by itself with the computer. Type agent-office stop to stop it until then, and agent-office startup off if it should not."
+  else say "It does not start by itself with the computer, as you chose. Type agent-office start, or agent-office startup on."; fi
   if ((${#NOTES[@]})); then
     say "" "Still to do:"
     printf -- '- %s\n' "${NOTES[@]}"
@@ -792,8 +935,9 @@ Usage: agent-office <command>
   install               clone the office, build it, install the worker tools (asks for sudo)
   update [--anyway]     fast-forward to the branch, rebuild, restart if it was running
   start | run           start the office in the background
-  stop | exit | quit    stop the office and its agents (saved work is kept)
+  stop | exit | quit    stop the office and its agents (saved work is kept), until the computer starts again
   restart               stop, then start
+  startup [on|off]      whether the office starts with the computer (on, unless you turn it off)
   status                whether it runs, and where; and the voices, if this office hosts them
   tailscale             sign in to Tailscale, over which the offices link (once per machine)
   password              set the sign-in password, which every start uses
@@ -814,6 +958,7 @@ case "${1:-}" in
   stop | exit | quit) cmd_stop ;;
   restart) cmd_stop; cmd_start ;;
   status) cmd_status ;;
+  startup) shift; cmd_startup "${1:-}" ;;
   password) cmd_password ;;
   machine) if [[ -n "${PORT:-}" ]]; then say "$MACHINE"; fi ;;
   serve) cmd_serve ;;

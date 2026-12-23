@@ -13,6 +13,7 @@ export HOME="$work/home" PATH="$work/bin:$PATH" WORK="$work"
 stub() { printf '#!/usr/bin/env bash\n%s\n' "$2" >"$work/bin/$1"; chmod +x "$work/bin/$1"; }
 stub sudo 'echo "sudo $*" >>"$WORK/calls"; "$@"'
 stub systemctl 'echo "systemctl $*" >>"$WORK/calls"; [[ "$*" != *is-enabled* || -e "$WORK/enabled" ]]; r=$?; [[ "$*" != *"enable --now"* ]] || touch "$WORK/enabled"; exit $r'
+stub loginctl 'echo yes'
 stub tailscale 'case "$*" in
     "status --json") cat "$WORK/status" ;;
     "serve status --json") cat "$WORK/serve" 2>/dev/null || echo "{}" ;;
