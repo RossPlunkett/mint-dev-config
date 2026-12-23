@@ -184,6 +184,7 @@ printf '#!/usr/bin/env bash\n[[ "$*" == */health* ]] || echo "{\\"text\\": \\"um
 printf '#!/usr/bin/env bash\ncat >/dev/null; printf %%s "$TIDIED"\n' >"$talk/bin/claude"
 printf '#!/usr/bin/env bash\nif [[ $1 == key ]]; then echo "${@: -1}" >"%s/pressed"; else cat >"%s/typed"; fi\n' "$talk" "$talk" >"$talk/bin/xdotool"
 printf '#!/usr/bin/env bash\n' >"$talk/bin/notify-send"
+printf '#!/usr/bin/env bash\necho "${1##*-}" >>"%s/played"\n' "$talk" >"$talk/bin/paplay"
 chmod +x "$talk"/bin/*
 voice_type() { HOME="$talk/home" XDG_RUNTIME_DIR="$talk/run" PATH="$talk/bin:$PATH" "$ROOT/dotfiles/local-bin/voice-type" "$@"; }
 TIDIED='Please run the tests.' voice_type; sleep 0.3
@@ -202,6 +203,9 @@ TIDIED=$'Run the tests.\n\nThen tell me.' voice_type start; sleep 0.3; TIDIED=$'
 [[ ! -e "$talk/pressed" ]] || fail 'Enter pressed without being asked to'
 voice_type start; sleep 0.3; voice_type send
 [[ -s "$talk/typed" && "$(cat "$talk/pressed" 2>/dev/null)" == Return ]] || fail 'send does not type and press Enter'
+[[ ! -e "$talk/played" ]] || fail 'a held key made a sound'
+voice_type start; sleep 0.3; voice_type free; sleep 0.2; voice_type stop; sleep 0.2
+[[ "$(xargs <"$talk/played")" == 'on.wav off.wav' && -z "$(ls "$talk/run/voice-type")" ]] || fail 'two taps do not sound when it listens and when it ends'
 rm "$talk/typed"; voice_type stop; [[ ! -e "$talk/typed" ]] || fail 'letting go without a recording typed'
 pass 'dictation types tidied words, keeps no recording, and can be dropped'
 

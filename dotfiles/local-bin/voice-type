@@ -11,7 +11,10 @@ dir="${XDG_RUNTIME_DIR:-/tmp}/voice-type"
 listen="${VOICE_LISTEN_URL:-http://127.0.0.1:8182}"
 mkdir -p "$dir"
 chmod 700 "$dir"
-wav="$dir/said.wav" pid="$dir/pid"
+wav="$dir/said.wav" pid="$dir/pid" free="$dir/free"
+sounds="$(dirname "$(readlink -f "$0")")/../sounds"
+# Two notes, up when it listens without a key held and down when it no longer does.
+sound() { (paplay "$sounds/listening-$1.wav" >/dev/null 2>&1 &) || true; }
 say() { notify-send -a voice-type -t "${2:-1500}" -h string:x-canonical-private-synchronous:voice-type "$1" 2>/dev/null || true; }
 
 recording() { [[ -s "$pid" ]] && [[ "$(ps -o comm= -p "$(cat "$pid")" 2>/dev/null)" == pw-record ]]; }
@@ -20,6 +23,7 @@ finish() {
     kill -TERM "$p" 2>/dev/null || true
     for _ in {1..40}; do kill -0 "$p" 2>/dev/null || break; sleep 0.05; done
     rm -f "$pid"
+    if [[ -e "$free" ]]; then rm -f "$free"; sound off; fi
 }
 
 # Reads a transcript on stdin, prints it tidied. Anything odd from the model and you get your own words.
@@ -61,7 +65,7 @@ stop() {
 case "${1:-toggle}" in
     toggle) if recording; then stop; else start '🎤 Talk. Same key when done.'; fi ;;
     start) if ! recording; then start '🎤 Talk. Let go when done.'; fi ;;
-    free) if recording; then say '🎤 Listening. Tap 7 when done, or 8 to send it.' 600000; fi ;;
+    free) if recording; then : >"$free"; sound on; say '🎤 Listening. Tap 7 when done, or 8 to send it.' 600000; fi ;;
     stop | send) if recording; then stop "$1"; fi ;;
     cancel) if recording; then finish; rm -f "$wav"; say 'Dropped'; fi ;;
     tidy) tidy ;;
