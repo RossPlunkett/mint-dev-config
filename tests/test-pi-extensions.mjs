@@ -71,6 +71,21 @@ process.stdin.on('end', () => console.log('Install Pi profile'));
 `, { mode: 0o700 });
   const missing = path.join(temp, 'missing');
   assert.equal(await titleFor(['Set up Pi'], { claude: fake, pi: missing }), 'Install Pi profile');
+  // The session closes while its name is still being thought of (pi -p): Pi's ctx then throws, which must not end Pi.
+  {
+    const late = {}, onPath = process.env.PATH;
+    let closed = false, asked = 0;
+    chatTitle({ on: (event, fn) => { late[event] = fn; }, setSessionName: () => assert.fail('named a closed session') });
+    const closing = { mode: 'rpc', get sessionManager() { asked++; if (closed) throw new Error('stale'); return { getSessionName: () => undefined }; } };
+    process.env.PATH = `${temp}:${onPath}`;
+    late.session_start({}, closing);
+    late.before_agent_start({ prompt: 'Set up Pi' }, closing);
+    closed = true;
+    for (let i = 0; i < 100 && asked < 2; i++) await new Promise(done => setTimeout(done, 50));
+    assert.equal(asked, 2);
+    await new Promise(done => setTimeout(done, 20));
+    process.env.PATH = onPath;
+  }
   assert.equal(await titleFor(['Set up Pi'], { claude: missing, pi: missing }), null);
   const fakePi = path.join(temp, 'pi');
   writeFileSync(fakePi, `#!/usr/bin/env node

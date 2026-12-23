@@ -52,6 +52,7 @@ export default function chatTitle(pi) {
       if (now && now !== named) return;
       named = title;
       pi.setSessionName(title);
-    });
+      // The session may have closed or been replaced meanwhile: Pi then throws, and there is nothing left to name.
+    }).catch(() => {});
   });
 }
