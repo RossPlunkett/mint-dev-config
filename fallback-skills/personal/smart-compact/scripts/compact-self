@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# A Claude Code session compacts itself, the person types nothing. Run by the session that writes its handoff:
+#   setsid scripts/compact-self <handoff file> >>~/.local/state/smart-compact.log 2>&1 </dev/null &
+# and then it ends its turn. This script waits for the end of the turn, types /compact into the session's own
+# terminal, waits until that is through, and types that it shall read the handoff and go on.
+# Works in kitty with remote control on a socket (mint-dev-config sets that up) and in tmux. In any other
+# terminal it says so and exits 3: then the person types /compact.
+# It types only into the window it was started from, and only when the input line there is empty: words the
+# person is typing are never mixed with it. After 20 minutes without a chance it gives up.
+set -u
+H=${1:?handoff file}; [ -s "$H" ] || { echo "no handoff in $H"; exit 1; }
+if [ -n "${TMUX_PANE:-}" ]; then
+  look() { tmux capture-pane -e -p -t "$TMUX_PANE"; }
+  type_() { tmux send-keys -t "$TMUX_PANE" -l "$1" && sleep 1 && tmux send-keys -t "$TMUX_PANE" Enter; }
+elif [ -n "${KITTY_WINDOW_ID:-}" ] && [ -n "${KITTY_LISTEN_ON:-}" ]; then
+  k() { kitty @ --to "$KITTY_LISTEN_ON" "$@"; }
+  look() { k get-text --ansi --match "id:$KITTY_WINDOW_ID"; }
+  type_() { printf '%s' "$1" | k send-text --match "id:$KITTY_WINDOW_ID" --stdin && sleep 1 && printf '\r' | k send-text --match "id:$KITTY_WINDOW_ID" --stdin; }
+else echo "no terminal I can type into"; exit 3; fi
+look >/dev/null || { echo "the terminal does not answer"; exit 3; }
+# Quiet: no turn runs and the input line is empty; a suggestion that Claude Code shows there in grey counts as empty.
+free() {
+  look | python3 -c '
+import re, sys
+rows = sys.stdin.read().replace("\r", "").split("\n")
+plain = lambda t: re.sub(r"\x1b\[[0-9;:?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)", "", t).replace("\xa0", " ")
+if any("esc to interrupt" in plain(r) for r in rows): sys.exit(1)
+line = [r for r in rows if plain(r).startswith("❯")]
+if not line: sys.exit(1)
+typed, dim = "", False
+for code, char in re.findall(r"\x1b\[([0-9;:]*)m|(.)", line[-1].split("❯", 1)[1]):
+    if char:
+        typed += "" if dim or char in " \xa0" else char
+    else:
+        for c in (code or "0").split(";"):
+            dim = True if c == "2" else False if c in ("0", "22") else dim
+sys.exit(bool(re.sub(r"[\x00-\x1f]", "", typed)))'
+}
+wait_free() { local i; for i in $(seq 1 400); do free && sleep 3 && free && return 0; sleep 3; done; return 1; }
+sleep 5; wait_free || { echo "$(date '+%F %T') no quiet moment, not compacted"; exit 1; }
+type_ "/compact Keep the task, the person's rules and decisions, what runs right now with names and paths, open questions and the next steps. The handoff $H holds the details: name it as the first thing to read." || exit 1
+sleep 15; wait_free || { echo "$(date '+%F %T') /compact typed, its end not seen"; exit 1; }
+type_ "Read $H whole, then the files it lists, check what still runs, and go on where you stopped."
+echo "$(date '+%F %T') compacted, told to read $H"

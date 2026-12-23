@@ -114,6 +114,8 @@ APT, Homebrew, Flatpak, and project inventories live in `manifests/`. Other offi
 
 The inventory includes **bro**, **wayfinder**, **grill-me**, **Matt Pocock's tdd**, **pstack unslop**, and the installed **Caveman and Ponytail skill families**, alongside the existing Matt Pocock baseline. **agentic**, **show-me**, **runoffice**, **_kk** (typed `/_kk`: do it and push it without asking), **kick** and **catch** have no upstream: they are marked `bundled` and always install from `fallback-skills/personal/`. **rofdev** and **officedev** deliberately stay out of this repository; copy them from their project repositories' master. Source URLs, bundled snapshot provenance, and licenses are recorded in [fallback-skills/README.md](fallback-skills/README.md).
 
+Say **"smart compact"** and a long Claude Code session makes itself small again: it writes a short handoff, types `/compact` into its own terminal (kitty or tmux), reads the handoff and goes on. Claude Code has no way of its own for that, so `fallback-skills/personal/smart-compact/scripts/compact-self` does the typing, only when the turn is over and the input line is empty. Its log is `~/.local/state/smart-compact/log`. Agent Office gets its own (card x230/new-agent-office/pcjb).
+
 Say **"kick"** to close a session: the agent writes the task down in `temporary-handoffs/` of the repository being worked on, commits only that file and pushes it. Say **"catch"** in a new session, on any machine, to go on from the newest one. The git half is `fallback-skills/personal/kick/scripts/kick-git`, which never touches the checkout, index or local branch; `tests/test-kick.sh` covers it.
 
 Where a skill lives decides who sees it:
