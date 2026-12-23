@@ -167,7 +167,13 @@ signed_in() {
 signed_in GitHub timeout 20 gh auth status --hostname github.com
 signed_in Claude test -s "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json"
 signed_in Codex test -s "${CODEX_HOME:-$HOME/.codex}/auth.json"
-signed_in Pi grep -qs openai "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/auth.json"
+# Pi thinks through Claude's sign-in by itself (claude-bridge); its own is for other providers.
+pi_auth="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/auth.json"
+if grep -qs '"type"' "$pi_auth"; then
+    printf 'ok   signed in: Pi\n'
+else
+    printf 'info Pi has no sign-in of its own; it uses the one of Claude (pi, then /login, for OpenAI and others)\n'
+fi
 
 if ((failures)); then
     printf '\nDoctor found %d thing(s) missing.\n' "$failures" >&2
