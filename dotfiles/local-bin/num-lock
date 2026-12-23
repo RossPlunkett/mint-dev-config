@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # Super+N: switches Num Lock, for keyboards without the key, and says who has the number pad now. With
 # `agent-office voice keys on`, the office has it while Num Lock is on, and the program in front while it is off.
+# `num-lock on`: puts it on, saying nothing: at every login, so that the number pad talks from the start.
 set -euo pipefail
+if [[ "${1:-}" == on ]]; then
+    xset q | grep -q 'Num Lock: *on' || xdotool key Num_Lock
+    exit 0
+fi
 xdotool key Num_Lock
 if xset q | grep -q 'Num Lock: *on'; then
     if systemctl --user is-active --quiet agent-office-voice-keys.service; then said='The office has the number pad.'

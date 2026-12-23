@@ -104,6 +104,9 @@ sed "s|@HOME@|$HOME|g" "$ROOT/dotfiles/applications/chrome-clean-link.desktop" \
 # Super+D → office: tunnel to the Agent Office and open it incognito.
 sed "s|@HOME@|$HOME|g" "$ROOT/dotfiles/applications/office.desktop" \
     >"$HOME/.local/share/applications/office.desktop"
+# Num Lock on at every login (bspwm, i3 and Cinnamon all start what is here); Super+N switches it.
+mkdir -p "$HOME/.config/autostart"
+sed "s|@HOME@|$HOME|g" "$ROOT/dotfiles/applications/num-lock.desktop" >"$HOME/.config/autostart/num-lock.desktop"
 if command -v xdg-mime >/dev/null 2>&1; then
     for mime in text/html x-scheme-handler/http x-scheme-handler/https; do
         xdg-mime default chrome-clean-link.desktop "$mime"

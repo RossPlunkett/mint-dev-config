@@ -61,4 +61,8 @@ locked() { xset q | grep -o 'Num Lock: *[a-z]*' | grep -o '[a-z]*$'; }
 [[ "$(press)" == 'The program in front has the number pad.' && "$(locked)" == off ]] || fail 'Super+N does not give the number pad back'
 rm "$work/on"
 [[ "$(press)" == 'The number pad types numbers.' ]] || fail 'Super+N speaks of an office that is not there'
+before="$(wc -l <"$work/said")"
+PATH="$work/bin:$PATH" num-lock on; [[ "$(locked)" == on ]] || fail 'num-lock on switched it off'
+xdotool key Num_Lock; PATH="$work/bin:$PATH" num-lock on
+[[ "$(locked)" == on && "$(wc -l <"$work/said")" == "$before" ]] || fail 'num-lock on does not put it on quietly'
 pass 'Super+N switches Num Lock and says who has the number pad'
