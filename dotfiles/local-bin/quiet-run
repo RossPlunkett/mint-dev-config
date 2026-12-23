@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# quiet-run <command...>: runs a build, an agent or a copy so that it steps back for the sound: in
+# background.slice (scripts/install-background.sh) and at nice 10. A weight, not a limit: alone it gets
+# the whole machine. Where systemd is missing or refuses, only nice is left, and nothing is said about it.
+set -u
+if ((!$#)); then
+    printf 'Usage: quiet-run <command> [arguments...]\n' >&2
+    exit 2
+fi
+
+# To 10, not by 10: one quiet-run inside another changes nothing.
+step=$((10 - $(nice)))
+command=(nice -n "$((step > 0 ? step : 0))" -- "$@")
+scope=(systemd-run --user --scope --slice=background.slice --quiet --expand-environment=no --)
+
+# Asked with "true" first: afterwards a refusal could not be told from a command that failed, and it must
+# never run twice. exec keeps the process, so Ctrl+C, signals and the exit code are the command's own.
+if "${scope[@]}" true >/dev/null 2>&1 </dev/null; then
+    exec "${scope[@]}" "${command[@]}"
+fi
+exec "${command[@]}"

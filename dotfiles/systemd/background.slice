@@ -1,0 +1,8 @@
+# Builds, agents and copies started with quiet-run. Takes the place of systemd's own background.slice (weight 30).
+# Weights, not limits: they count only while something else wants the same processor or disk. Everything else has 100.
+[Unit]
+Description=Work that steps back for the sound
+
+[Slice]
+CPUWeight=20
+IOWeight=20
