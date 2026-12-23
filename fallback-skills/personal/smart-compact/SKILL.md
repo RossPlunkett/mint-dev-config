@@ -18,7 +18,7 @@ Write it to `~/.local/state/smart-compact/<what this session is>.md`, or bring t
 - questions still open with them
 - what runs right now: helpers and their task, background commands, monitors, worktrees, branches
 - traps; and what is done, in a line or two
-- last: the files to read again, with full paths, only those you need
+- last: the skills to load again (`offsite` first, with your part's reference file, when you work off-site), and the files to read again, with full paths, only those you need
 
 ## 2. Compact
 
@@ -34,7 +34,7 @@ It can type in kitty (with the remote control this repository sets up) and in tm
 
 ## 3. Afterwards
 
-You are told to read the handoff. Read it whole, then its files, look at what still runs (a monitor may have ended), and go on. Tell the person in one sentence that you are back.
+You are told to read the handoff. Read it whole, load the skills it names again before you go on (a compaction keeps only a summary of them), then its files, look at what still runs (a monitor may have ended), and go on. Tell the person in one sentence that you are back.
 
 ## When to say so
 
