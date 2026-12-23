@@ -27,6 +27,15 @@ case "$mode" in
     *) printf 'Usage: %s [--speak|--disable]\n' "$0" >&2; exit 2 ;;
 esac
 
+# The sound system remembers a mute by the program's name, for every later line of the voice: not for this one. Each
+# release reads its own of the two files.
+changed=''
+for to in main.lua.d/51-agent-office-voice.lua wireplumber.conf.d/51-agent-office-voice.conf; do
+    from="$ROOT/dotfiles/wireplumber/${to##*/}" to="$HOME/.config/wireplumber/$to"
+    cmp -s "$from" "$to" || { install -D -m 0644 "$from" "$to"; changed=1; }
+done
+if [[ -n "$changed" ]]; then systemctl --user try-restart wireplumber.service 2>/dev/null || true; fi
+
 hosts=''
 if grep -Eqs '"mode": *"host"' "$HOME"/.agent-office-*/.agent-office/voice.json "$HOME/agent-office/.agent-office/voice.json"; then hosts=1; fi
 if [[ -n "$hosts" ]]; then "$ROOT/voice/install-listen.sh"; else "$ROOT/voice/install-listen.sh" --at-login; fi
