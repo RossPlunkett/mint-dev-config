@@ -57,6 +57,16 @@ cdd() {
     [[ -n "$dir" ]] && cd "$dir"
 }
 
+# Builds typed here step back for the sound (scripts/install-background.sh); `command cmake` gets around it.
+# Not npm: it also starts the programs that play.
+_mdc_quietly() {
+    if type -P quiet-run >/dev/null; then quiet-run "$@"; else command "$@"; fi
+}
+cmake() { _mdc_quietly cmake "$@"; }
+ninja() { _mdc_quietly ninja "$@"; }
+make() { _mdc_quietly make "$@"; }
+cargo() { _mdc_quietly cargo "$@"; }
+
 if [[ -d "$HOME/android-studio" ]]; then
     export CAPACITOR_ANDROID_STUDIO_PATH="$HOME/android-studio/bin/studio.sh"
     export JAVA_HOME="$HOME/android-studio/jbr"

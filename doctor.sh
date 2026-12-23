@@ -62,6 +62,22 @@ if [[ -e "${AUDIO_GOVERNOR_UNIT:-/etc/systemd/system/cpu-performance.service}" ]
 fi
 check_command pw-jack
 
+# Builds step back for the sound (scripts/install-background.sh). Nothing is broken without it, so it is no failure.
+if [[ -x "$HOME/.local/bin/quiet-run" ]] && cmp -s "$ROOT/dotfiles/systemd/background.slice" "$HOME/.config/systemd/user/background.slice"; then
+    printf 'ok   builds step back for the sound (quiet-run, background.slice)\n'
+else
+    printf 'MISS builds that step back for the sound (scripts/install-background.sh)\n'
+fi
+# Comes from outside only in the tests.
+cgroup="${CGROUP_ROOT:-/sys/fs/cgroup}"
+if ! grep -qsw io "$cgroup/user.slice/user-$UID.slice/user@$UID.service/cgroup.controllers"; then
+    printf 'info disk weight does not reach your services; scripts/install-background.sh and a restart change that\n'
+elif grep -qs 'enable=1' "$cgroup/io.cost.qos" || grep -qsF '[bfq]' /sys/block/*/queue/scheduler; then
+    printf 'ok   disk weight reaches your services\n'
+else
+    printf 'info disk weight reaches your services, but no disk here goes by it (that takes the bfq scheduler or io.cost)\n'
+fi
+
 # Cable and Wi-Fi at once (scripts/install-network.sh).
 if cmp -s "$ROOT/dotfiles/network/90-wired-and-wifi.conf" /etc/sysctl.d/90-wired-and-wifi.conf; then
     printf 'ok   cable and Wi-Fi work side by side\n'

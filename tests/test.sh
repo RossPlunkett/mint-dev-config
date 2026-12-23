@@ -202,6 +202,94 @@ cmdline="$(GRUB_CMDLINE_LINUX_DEFAULT='quiet splash threadirqs' sh -c '. "$1"; p
 [[ "$cmdline" == 'quiet splash threadirqs preempt=full' ]] || fail "GRUB drop-in produced: $cmdline"
 pass 'audio script applies and undoes the low-latency layers'
 
+# Builds step back: the installer leaves what was there before, and quiet-run is the command itself, run once.
+# Here too sudo changes files below $work only; systemd-run runs what follows "--", or refuses.
+calls="$work/quiet-calls" quiet_home="$work/quiet-home" quiet_stubs="$work/quiet-stubs" delegate="$work/etc/user@.service.d/delegate.conf"
+mkdir -p "$quiet_stubs" "$quiet_home/.local/bin" "$quiet_home/.config/systemd/user" "$work/etc"
+cat >"$quiet_stubs/sudo" <<'SH'
+#!/usr/bin/env bash
+printf 'sudo %s\n' "$*" >>"$QUIET_CALLS"
+[[ "$1" == systemctl || "${!#}" != "$QUIET_WORK"/* ]] || exec "$@"
+SH
+printf '#!/usr/bin/env bash\nprintf "systemctl %%s\\n" "$*" >>"$QUIET_CALLS"\n' >"$quiet_stubs/systemctl"
+cat >"$quiet_stubs/systemd-run" <<'SH'
+#!/usr/bin/env bash
+printf 'systemd-run %s\n' "$*" >>"$QUIET_CALLS"
+[[ "$SYSTEMD" == on ]] || { echo 'Failed to connect to bus'; exit 1; }
+while [[ "$1" != -- ]]; do shift; done
+shift; exec "$@"
+SH
+chmod +x "$quiet_stubs"/*
+export QUIET_CALLS="$calls" QUIET_WORK="$work"
+background() { : >"$calls"; HOME="$quiet_home" USER_DELEGATE_CONF="$delegate" PATH="$quiet_stubs:$PATH" "$ROOT/scripts/install-background.sh" "$@" >/dev/null || fail "install-background.sh $* fails"; }
+everything() { (cd "$work" && find quiet-home etc \( -type f -printf '%p ' -exec cat {} \; \) -o -printf '%p %l\n' | sort); }
+printf '[Slice]\nCPUWeight=70\n' >"$quiet_home/.config/systemd/user/background.slice"
+untouched="$(everything)"
+background --enable; background --enable
+cmp "$ROOT/dotfiles/systemd/background.slice" "$quiet_home/.config/systemd/user/background.slice" || fail 'background.slice not installed'
+[[ "$(readlink -f "$quiet_home/.local/bin/quiet-run")" == "$ROOT/dotfiles/local-bin/quiet-run" ]] || fail 'quiet-run not linked'
+cmp "$ROOT/dotfiles/systemd/user-delegate.conf" "$delegate" || fail 'disk weight not handed down'
+[[ "$(cat "$calls")" == 'systemctl --user daemon-reload' ]] || fail 'a second run asks for rights'
+background --disable
+[[ "$(everything)" == "$untouched" ]] || fail 'install-background.sh --disable does not leave what was there before'
+background --disable
+! grep -q sudo "$calls" || fail 'disabling twice asks for rights'
+background --enable
+
+quiet="$quiet_home/.local/bin/quiet-run" was="$(nice)"
+ten=$((was > 10 ? was : 10))
+for SYSTEMD in on off; do
+    export SYSTEMD
+    quietly() { PATH="$quiet_stubs:$PATH" "$quiet" "$@"; }
+    code=0; quietly false || code=$?
+    [[ "$code" == 1 ]] || fail "quiet-run false gives $code (systemd $SYSTEMD)"
+    code=0; quietly "$work/no-such-command" 2>/dev/null || code=$?
+    [[ "$code" == 127 ]] || fail "quiet-run gives $code for a missing command (systemd $SYSTEMD)"
+    rm -f "$work/runs"
+    code=0; quietly sh -c 'echo run >>"$1"; exit 7' _ "$work/runs" || code=$?
+    [[ "$code" == 7 && "$(cat "$work/runs")" == run ]] || fail "a command that fails does not run exactly once (systemd $SYSTEMD)"
+    [[ "$(quietly printf '<%s>' 'a  b' "it's \"so\"" '' '${HOME} $1 *' -- 2>&1)" == "<a  b><it's \"so\"><><\${HOME} \$1 *><-->" ]] || fail "arguments do not arrive whole, or something else is said (systemd $SYSTEMD)"
+    [[ "$(quietly nice)" == "$ten" && "$(quietly "$quiet" nice)" == "$ten" ]] || fail "quiet-run is not at nice 10 (systemd $SYSTEMD)"
+    # The same process, so a signal reaches the command itself.
+    PATH="$quiet_stubs:$PATH" "$quiet" sh -c 'echo $$' >"$work/pid" &
+    started=$!; wait "$started"
+    [[ "$(cat "$work/pid")" == "$started" ]] || fail "quiet-run stays between the terminal and the command (systemd $SYSTEMD)"
+done
+SYSTEMD=on; : >"$calls"; quietly true
+[[ "$(tail -n 1 "$calls")" == 'systemd-run --user --scope --slice=background.slice '*' -- nice -n '*' -- true' ]] || fail 'quiet-run does not use the slice'
+code=0; quietly 2>/dev/null || code=$?
+[[ "$code" == 2 ]] || fail 'quiet-run without a command does not say how to use it'
+mkdir "$work/no-systemd"
+for tool in bash nice; do ln -s "$(type -P "$tool")" "$work/no-systemd/$tool"; done
+[[ "$(PATH="$work/no-systemd" "$quiet" nice 2>&1)" == "$ten" ]] || fail 'quiet-run needs systemd'
+
+# Typed in a terminal, a build goes through it; in a script, or with "command", it does not.
+for tool in cmake ninja make cargo; do
+    printf '#!/usr/bin/env bash\nprintf "%%s %%s <%%s>\\n" "${0##*/}" "$(nice)" "$*"\n' >"$quiet_home/.local/bin/$tool"
+    chmod +x "$quiet_home/.local/bin/$tool"
+done
+typed() { HOME="$quiet_home" SAID="$work/typed" PATH="$quiet_stubs:$PATH" bash --noprofile --rcfile "$ROOT/dotfiles/bashrc" -ic "{ $1; } >\"\$SAID\"" >/dev/null 2>&1 || true; cat "$work/typed"; }
+[[ "$(typed 'cmake "a  b"; ninja; make; cargo')" == "cmake $ten <a  b>
+ninja $ten <>
+make $ten <>
+cargo $ten <>" ]] || fail 'a build typed in a terminal does not step back'
+[[ "$(typed 'command make; bash -c "type -t cmake ninja make cargo"; type -t npm || true')" != *function* && "$(typed 'command make; bash -c make')" == "make $was <>
+make $was <>" ]] || fail 'a script, npm or "command make" is changed'
+
+# The doctor: the slice, and whether disk weight arrives.
+cgroup="$work/cgroup" user_group="$work/cgroup/user.slice/user-$UID.slice/user@$UID.service"
+mkdir -p "$user_group"
+examine_background() { CGROUP_ROOT="$cgroup" DAEMON=off HOME="$quiet_home" PATH="$audio_stubs:$PATH" timeout -k 5s 60s "$ROOT/doctor.sh" >"$work/doctor-said" 2>&1 || true; }
+printf 'cpu memory pids\n' >"$user_group/cgroup.controllers"; examine_background
+grep -q '^ok   builds step back' "$work/doctor-said" && grep -q '^info disk weight does not reach' "$work/doctor-said" || fail 'doctor does not show the slice, or claims disk weight'
+printf 'cpuset cpu io memory pids\n' >"$user_group/cgroup.controllers"; printf '8:0 enable=1 ctrl=auto\n' >"$cgroup/io.cost.qos"
+background --disable; examine_background
+grep -q '^MISS builds that step back' "$work/doctor-said" && grep -q '^ok   disk weight reaches' "$work/doctor-said" || fail 'doctor does not miss the slice, or disk weight'
+# A terminal that was open before --disable still builds.
+[[ "$(typed 'make')" == "make $was <>" ]] || fail 'without quiet-run a build does not run as before'
+unset QUIET_CALLS QUIET_WORK SYSTEMD
+pass 'builds step back for the sound, unchanged otherwise, and the installer undoes itself'
+
 # ssh takes Tailscale for a machine that answers there, and leaves every other host alone.
 tail_stub="$work/tail-stub"; mkdir -p "$tail_stub"
 printf '#!/bin/sh\n[ "$1" = ip ] && [ "$3" = laptop ] || [ "$1" = ping ]\n' >"$tail_stub/tailscale"; chmod +x "$tail_stub/tailscale"

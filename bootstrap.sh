@@ -62,6 +62,7 @@ Installation phases:
   - Google Chrome APT repository
   - Linux audio and JUCE build dependencies
   - Low-latency audio: pipewire group (realtime), preempt=full threadirqs
+  - Builds step back for the sound: quiet-run, and a slice with little weight
   - Always on: no sleep or lid suspend, screen stays lit and unlocked
   - Dictation (7 and 8 on the number pad): speech to text on the processor, 0.8 GB, in memory only while used
   - The number pad for the Agent Office while Num Lock is on, where an office with voice is installed
@@ -105,6 +106,7 @@ install_editor_and_skills
 "$ROOT/install-config.sh"
 "$ROOT/scripts/install-rice.sh"
 "$ROOT/scripts/install-audio.sh"
+"$ROOT/scripts/install-background.sh"
 "$ROOT/scripts/install-earlyoom.sh"
 "$ROOT/scripts/install-network.sh"
 "$ROOT/scripts/install-battery-warn.sh"

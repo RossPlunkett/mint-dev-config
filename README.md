@@ -202,6 +202,19 @@ Log out to get realtime priority and reboot for the kernel options. `./doctor.sh
 
 The host itself, `npm run native-audio:host` in csoundfreak, runs under `pw-jack` with a 128-sample quantum at 48 kHz (2.7 ms) and selects JACK on its first run. Set `ROF_JACK_PERIOD=256` if audio drops out. The rest of the desktop keeps PipeWire's default 1024-sample quantum. On felixpad (ThinkPad X230) the Release host held 128 with no xruns after startup.
 
+## Builds step back for the sound
+
+Bootstrap runs `scripts/install-background.sh`, so that a build, an agent or a copy gives way when something plays:
+
+- **`quiet-run <command...>`** runs a command in `background.slice` at nice 10. Its output, exit code and Ctrl+C stay as they are. Without systemd, or when it refuses, the command runs at nice 10 only.
+- **`background.slice`** has a weight of 20 for processor and disk, where everything else has 100. It is a weight, not a limit: a build alone still gets the whole machine.
+- **In a terminal**, `cmake`, `ninja`, `make` and `cargo` go through it by themselves; `command cmake` gets around it. Scripts are left alone, and so is `npm`, which also starts the programs that play. Never put the browser there: the Ross-o-Fone page plays notes.
+- **Agents in tmux:** start the session with `quiet-run tmux new -s offsite`, and all that runs in it steps back. A tmux server that is already running keeps its place, whatever starts the next session.
+
+Two limits. The weight of 20 counts against the user's own services, such as PipeWire and GNOME Terminal. What i3 or bspwm starts itself, such as kitty and the programs typed there, is in the login session, which shares the processor evenly with all those services together. And disk weight needs a system setting, `/etc/systemd/system/user@.service.d/60-mint-dev-config-delegate.conf`, which counts after the next restart, and a disk that goes by weights (the `bfq` scheduler or `io.cost`). Without them the processor's weight works alone. `./doctor.sh` shows both the slice and the disk weight.
+
+Undo everything with `./scripts/install-background.sh --disable`.
+
 ## Early OOM killer
 
 Bootstrap runs `scripts/install-earlyoom.sh`, which installs `earlyoom`, writes `dotfiles/earlyoom/earlyoom` to `/etc/default/earlyoom` (backing up the package's file once) and restarts the service. It sends SIGTERM to the biggest process when available RAM is at or below 8% and free swap at or below 10% (SIGKILL at half that), preferring Chrome and avoiding Pi, Claude, the office's terminals, the desktop, sshd and the container and network daemons (see the file's comments). `node` is in neither list because the office server is also named `node`. On the 8 GB X230 the kernel's own OOM killer only fired after the desktop had frozen, during browser benchmarks and agent runs. The regexes stay unquoted because systemd passes quote characters through literally. `./doctor.sh` checks it; `./scripts/install-earlyoom.sh --disable` stops it and restores the backup.
