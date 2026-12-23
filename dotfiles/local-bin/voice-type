@@ -108,7 +108,7 @@ stop() {
 case "${1:-toggle}" in
     toggle) if recording; then stop; else start '🎤 Talk. Same key when done.'; fi ;;
     start) if ! recording; then start '🎤 Talk. Let go when done.'; fi ;;
-    free) if recording; then : >"$free"; sound on; say '🎤 Listening. Tap 7 when done, or 8 to send it.' 600000; fi ;;
+    free) if recording; then : >"$free"; sound on; say '🎤 Listening. Tap 7 twice when done; three times, or 8 twice, to send it.' 600000; fi ;;
     stop | send) if recording; then stop "$1"; fi ;;
     # A short tap: nothing was said. Whoever speaks to you just then stops for good (they look at this file).
     cancel) : >"$dir/tapped"; if recording; then finish; rm -f "$wav"; tell done; say 'Dropped'; fi ;;

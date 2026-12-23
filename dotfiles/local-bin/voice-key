@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Hold 7 on the number pad and talk: what you said is typed into the window in front (voice-type). 8 also presses Enter.
-Tap one twice and nothing has to be held: tap 7 to end it, or 8 to end it and press Enter.
+Tap one twice and nothing has to be held. Tap 7 twice to end it, or 8 twice to end it and press Enter; three quick taps on
+7, or a second one held for half a second, press Enter too. One tap alone changes nothing. The office's keys do the same.
 
 Only while Num Lock is on; with it off the program in front has the key. Started with the X11 session by
 ~/.config/autostart/voice-key.desktop, which scripts/install-voice.sh puts there. The Agent Office leaves a key alone
@@ -21,6 +22,8 @@ TYPE = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'voice-type')
 # Held for longer than this (ms) it is talk, shorter a tap; the second tap comes within TWICE (s) of the first.
 SLIP = 300
 TWICE = 0.3
+# The taps that end a recording without a key held come within this (s) of the first; a second one held longer sends.
+TAPS = 0.5
 # A recording nobody ends is written down after this long (s), and not sent.
 LONGEST = 600
 # `num-lock keep`: a keyboard plugged in may put Num Lock off, and then no key of the number pad talks. Looked at every
@@ -111,23 +114,53 @@ class Keys:
         while not self.take():
             time.sleep(3)
         # down: the key held, since when. tapped: the key of a first tap, whose recording goes on in case of a second.
-        # free: recording without a key held, until a tap.
-        down = tapped = None
+        # free: recording without a key held, until taps end it: ends is their key, when the first was pressed, how many.
+        down = tapped = ends = None
         free = second = False
-        until = ended = None
+        until = longest = ended = None
         while True:
             got = self.next(until)
+            if free:
+                if got is None and time.monotonic() >= longest:
+                    what = 'stop'  # A recording nobody ended.
+                elif got is None:
+                    # Half a second after the first tap: one was a slip, two end it; a second still held sends.
+                    what = None if ends[2] < 2 else 'send' if down else 'stop'
+                    ends = None
+                elif got[0]:
+                    _, code, at = got
+                    if ends is None or ends[0] != code or at - ends[1] > TAPS * 1000:
+                        ends = (code, at, 0)
+                    ends, down = (code, ends[1], ends[2] + 1), (code, at)
+                    what = 'send' if ends[2] == (2 if self.have[1].get(code) == 'send' else 3) else None
+                    # The second one: half a second to hold it; else half a second for more, from the first one on.
+                    until = time.monotonic() + TAPS + 0.05 - (0 if ends[2] == 2 else (at - ends[1]) / 1000)
+                    if what is None:
+                        continue
+                else:
+                    what, late = None, got[2] - ends[1] if ends else 0
+                    down = None
+                    if ends is not None:
+                        until = time.monotonic() + max(0, TAPS + 0.05 - late / 1000)
+                    continue
+                if what is not None:
+                    self.say(what)
+                    # The key that ended it may still be down, or come once more: neither is a new recording.
+                    free, ends, until, ended = False, None, None, time.monotonic()
+                    down, tapped = ('over', down[0]) if down else None, None
+                else:
+                    until = longest
+                continue
             if got is None:
-                # No second tap came; or a recording nobody ended.
-                self.say('stop' if free else 'cancel')
-                tapped, free, until = None, False, None
+                self.say('cancel')  # No second tap came.
+                tapped, until = None, None
                 continue
             pressed, code, at = got
-            if pressed and free:
-                self.say(self.have[1].get(code, 'stop'))
-                free, until, down, ended = False, None, None, at
-            elif pressed and ended is not None and at - ended < TWICE * 1000 + 100:
-                ended = None  # The second tap of two that end it.
+            if down is not None and down[0] == 'over':
+                if not pressed and code == down[1]:
+                    down = None
+            elif pressed and ended is not None and time.monotonic() - ended < TWICE:
+                ended, down = None, ('over', code)  # One tap more than it took.
             elif pressed and down is None:
                 second = tapped == code
                 if tapped is not None and not second:
@@ -140,7 +173,8 @@ class Keys:
                     self.say(self.have[1].get(code, 'stop'))
                 elif second:
                     self.say('free')
-                    free, until = True, time.monotonic() + LONGEST
+                    free, longest = True, time.monotonic() + LONGEST
+                    until = longest
                 else:
                     tapped, until = code, time.monotonic() + TWICE
                 down, second = None, False
