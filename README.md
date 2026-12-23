@@ -92,7 +92,7 @@ What it does: it clones and builds the office's `dev` branch in `~/agent-office-
 
 - i3, GNOME Terminal, dmenu, CopyQ, screen locking, screenshot tools, and portable Bash configuration; Cinnamon remains available.
 - APT development tools, JUCE and PipeWire/JACK/ALSA dependencies with [low-latency audio](#low-latency-audio) settings, Wicked Engine build/runtime dependencies (SDL2, Vulkan, lld), Android prerequisites (adb, JDK), **ripgrep owned by APT**, and Docker Engine/CLI, containerd, Buildx, and Compose.
-- Tailscale, Chrome and Scrivano (user Flatpak). Android Studio is not part of bootstrap: `./scripts/install-android-studio.sh` installs or updates it from Google's page.
+- Tailscale, Chrome and Scrivano (user Flatpak). Android Studio is not part of bootstrap: `./scripts/install-android-studio.sh` installs or updates it from Google's page. Neither is Rust: `./scripts/install-rust.sh` installs or updates it, and with `--laravel` also Laravel for Rust's command, PostgreSQL and Redis, which listen on this machine only.
 - Wicked Engine and its Editor, Release, at drift-native's pinned commit (`native/scripts/wicked-build.sh --editor`, 4 jobs by default; `WICKED_JOBS` overrides) under `~/workspace/wicked-engine`, built with the projects.
 - Homebrew Neovim, GitHub CLI, lazygit, gitui, dysk, and LuaRocks. Node and `http-server` are not declared in Homebrew.
 - NVM Node 22; npm Claude Code, Railway CLI, `http-server`, Bun, and Pi (`@earendil-works/pi-coding-agent`).
