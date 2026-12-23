@@ -30,7 +30,8 @@ settings=(
     "$session idle-delay 0"
 )
 
-has_schema() { gsettings list-schemas 2>/dev/null | grep -qx "$1"; }
+# Reads to the end: grep -q stops early, and with pipefail that counted as "no such schema".
+has_schema() { gsettings list-schemas 2>/dev/null | grep -x "$1" >/dev/null; }
 
 case "$mode" in
     --enable)
