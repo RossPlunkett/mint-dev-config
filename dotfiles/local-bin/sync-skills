@@ -19,6 +19,13 @@ fi
 mkdir -p "$shared" "$claude"
 
 shopt -s nullglob
+# The office links its own skills in here (agent-office install and update): they go when it does.
+for link in "$shared"/*; do
+    if [[ -L "$link" && ! -e "$link" && "$(readlink -- "$link")" == */agent-office-*/pi-comms/skills/"${link##*/}" ]]; then
+        rm -- "$link"
+        printf 'removed  %s\n' "$link"
+    fi
+done
 for link in "$claude"/*; do
     if [[ -L "$link" && ! -e "$link" && "$(readlink -- "$link")" == "$shared"/* ]]; then
         rm -- "$link"
