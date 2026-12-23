@@ -1,0 +1,15 @@
+#!/bin/sh
+# GitHub's gh asks the desktop's keyring even when its sign-in is in its own file. While nobody is logged in there, on a
+# machine that has just started, the keyring waits for a password that nobody can type, and gh and git hang for ever.
+# So with a sign-in in the file, gh does not see the keyring.
+here=$(readlink -f "$0") real=
+for dir in $(printf %s "$PATH" | tr : ' ') /home/linuxbrew/.linuxbrew/bin /usr/bin; do
+    if [ -x "$dir/gh" ] && [ "$(readlink -f "$dir/gh")" != "$here" ]; then real=$dir/gh; break; fi
+done
+[ -n "$real" ] || { echo 'gh is not installed. Run bootstrap.sh of mint-dev-config.' >&2; exit 127; }
+if grep -qsE '^ *(oauth|access)_token: *[^ ]' "${GH_CONFIG_DIR:-$HOME/.config/gh}/hosts.yml"; then
+    export DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent
+fi
+# "gh auth setup-git" tells git this path.
+export GH_PATH="$HOME/.local/bin/gh"
+exec "$real" "$@"

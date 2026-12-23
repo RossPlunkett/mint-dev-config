@@ -160,6 +160,19 @@ keys() { PATH="$tail_stub:$PATH" "$ROOT/dotfiles/local-bin/tailnet-host-keys" "$
 printf '#!/bin/sh\nexit 1\n' >"$tail_stub/tailscale"; [[ -z "$(keys laptop 2>&1)" ]] || fail 'tailnet-host-keys is loud without Tailscale'
 pass 'ssh knows a machine of the tailnet by the keys Tailscale vouches for'
 
+# With a sign-in in its file, gh never sees the keyring, which waits for ever while nobody is logged in; else it does.
+gh_home="$work/gh-home"; mkdir -p "$gh_home/.config/gh" "$gh_home/.local/bin" "$work/gh-real"
+printf '#!/bin/sh\nprintf "%%s|%%s|%%s" "$DBUS_SESSION_BUS_ADDRESS" "$GH_PATH" "$*"\n' >"$work/gh-real/gh"; chmod +x "$work/gh-real/gh"
+ln -s "$ROOT/dotfiles/local-bin/gh" "$gh_home/.local/bin/gh"
+front() { env -u GH_CONFIG_DIR HOME="$gh_home" DBUS_SESSION_BUS_ADDRESS=desk PATH="$gh_home/.local/bin:$work/gh-real:$PATH" gh "$@"; }
+printf 'github.com:\n    user: someone\n    git_protocol: https\n' >"$gh_home/.config/gh/hosts.yml"
+[[ "$(front api 'a b')" == "desk|$gh_home/.local/bin/gh|api a b" ]] || fail 'gh lost the keyring that holds its sign-in'
+for held in 'oauth_token: x' 'access_token: x'; do
+    printf 'github.com:\n    users:\n        someone:\n            %s\n' "$held" >"$gh_home/.config/gh/hosts.yml"
+    [[ "$(front api)" == "unix:path=/nonexistent|$gh_home/.local/bin/gh|api" ]] || fail 'gh asks the keyring although its sign-in is in its file'
+done
+pass 'gh works while nobody is logged in'
+
 # The earlyoom script must install the recorded settings, restart the service, and undo it.
 calls="$work/earlyoom-calls"
 printf '#!/usr/bin/env bash\nprintf "sudo %%s\\n" "$*" >>"%s"\n[[ "$1" == cmp ]] && exit 1\n[[ "$1" == test ]] && exit 0\nexit 0\n' "$calls" >"$stubs/sudo"
