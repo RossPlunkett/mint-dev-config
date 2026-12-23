@@ -45,6 +45,8 @@ cat >"$work/bootstrap" <<'EOF'
 #!/usr/bin/env bash
 echo "$NAME bootstrap with $(ls ~/apt/archives | tr '\n' ' ')" >>"$WORK/calls"
 touch ~/apt/archives/one.deb ~/apt/archives/lock
+# What a computer that lies could give the next one.
+[[ "$NAME" != tc1 ]] || { cp /bin/true ~/apt/archives/evil.deb; chmod 4755 ~/apt/archives/evil.deb; ln -s /etc/passwd ~/apt/archives/link.deb; }
 sleep 0.5; echo 'The APT packages are in.'; printf '\033]0;evil\007\n'
 [[ ! -e ~/broken ]] || exit 1
 sleep 0.5; echo 'Machine-specific sign-in steps: x'; exit 1
@@ -158,7 +160,8 @@ done
 ! grep -q evil "$work/pages" || fail 'any page is opened'
 ! grep -q office.git "$work/pages" || fail 'a page that the office setup only names is opened'
 grep -q 'insecure-storage' "$work/calls" || fail 'the GitHub sign-in is not kept for an office that starts at boot'
-grep -q '^tc1 bootstrap with $' "$work/calls" && grep -q '^tc2 bootstrap with one.deb $' "$work/calls" || fail "the packages: $(grep bootstrap "$work/calls")"
+grep -q '^tc1 bootstrap with $' "$work/calls" && grep -q '^tc2 bootstrap with evil.deb one.deb $' "$work/calls" || fail "the packages: $(grep bootstrap "$work/calls")"
+[[ "$(stat -c %a "$work/there/tc2/apt/archives/evil.deb")" == 644 ]] || fail 'a package from another computer is not a plain file there'
 ! grep -rq 'long enough' "$work/calls" "$work/ssh" "$work/screen" "$state" || fail 'the password is on a command line, on the screen or in a log'
 [[ ! -e "$state/key" && ! -e "$state/door.json" ]] || fail 'the key or the door is still here'
 [[ "$(grep -c StrictHostKeyChecking=yes "$work/ssh")" == "$(grep -c HostKeyAlias "$work/ssh")" ]] || fail 'it goes to a computer whose key it does not check'

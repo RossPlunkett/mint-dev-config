@@ -488,7 +488,11 @@ def packages_from_another(m, tell):
     tell(f"it gets the packages from {has['name']}.")
     # Through here, never written down here.
     out = subprocess.Popen(ssh(has, "cd /var/cache/apt/archives && find . -maxdepth 1 -name '*.deb' -print0 | tar -c --null -T -"), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    into = subprocess.run(ssh(m, "sudo tar -x --no-same-owner -C /var/cache/apt/archives"), stdin=out.stdout, capture_output=True)
+    # Plain .deb files only, and none setuid: the other computer could lie, and this one's tar runs as root.
+    into = subprocess.run(ssh(m, "cd /var/cache/apt/archives && sudo rm -rf new-machine.part && sudo mkdir -m 700 new-machine.part && "
+                                 "sudo tar -x --no-same-owner -C new-machine.part && sudo find new-machine.part -maxdepth 1 -type f -name '*.deb' "
+                                 "-exec chmod 644 {} + -exec mv -f -t . {} +; s=$?; sudo rm -rf new-machine.part; exit $s"),
+                          stdin=out.stdout, capture_output=True)
     out.stdout.close()
     if out.wait() or into.returncode:
         tell("that did not work, so it downloads them itself.")
