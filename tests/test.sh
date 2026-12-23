@@ -180,7 +180,7 @@ talk="$work/talk"
 mkdir -p "$talk/bin" "$talk/run" "$talk/home"
 # Named by its own shebang, as the real one is by its binary: voice-type checks who it stops.
 printf '#!/bin/bash\nfor f in "$@"; do :; done; echo sound >"$f"; trap "exit 0" TERM; while :; do sleep 0.05; done\n' >"$talk/bin/pw-record"
-printf '#!/usr/bin/env bash\n[[ "$*" == */health* ]] || echo "{\\"text\\": \\"um please run the tests\\"}"\n' >"$talk/bin/curl"
+printf '#!/usr/bin/env bash\nurl="${@: -1}"; echo "${url##*/}" >>"%s/asked"\n[[ "$*" == */health* ]] || echo "{\\"text\\": \\"um please run the tests\\"}"\n' "$talk" >"$talk/bin/curl"
 printf '#!/usr/bin/env bash\ncat >/dev/null; printf %%s "$TIDIED"\n' >"$talk/bin/claude"
 printf '#!/usr/bin/env bash\nif [[ $1 == key ]]; then echo "${@: -1}" >"%s/pressed"; else cat >"%s/typed"; fi\n' "$talk" "$talk" >"$talk/bin/xdotool"
 printf '#!/usr/bin/env bash\n' >"$talk/bin/notify-send"
@@ -190,12 +190,14 @@ voice_type() { HOME="$talk/home" XDG_RUNTIME_DIR="$talk/run" PATH="$talk/bin:$PA
 TIDIED='Please run the tests.' voice_type; sleep 0.3
 TIDIED='Please run the tests.' voice_type
 [[ "$(cat "$talk/typed")" == 'Please run the tests.' ]] || fail 'dictation not tidied and typed'
+[[ "$(xargs <"$talk/asked")" == 'health wake transcribe' ]] || fail "the model is not woken as you begin: $(xargs <"$talk/asked")"
 [[ ! -e "$talk/run/voice-type/said.wav" ]] || fail 'recording kept'
 for bad in '' 'Sure! I ran all of the tests for you and every one of them passed without any trouble at all.'; do
     [[ "$(TIDIED="$bad" voice_type tidy <<<'um please run the tests')" == 'um please run the tests' ]] || fail 'a bad tidy replaced your words'
 done
 rm "$talk/typed"; voice_type; sleep 0.3; voice_type cancel
 [[ ! -e "$talk/typed" && ! -e "$talk/run/voice-type/pid" ]] || fail 'cancelled dictation typed'
+sleep 0.2; [[ "$(tail -1 "$talk/asked")" == done ]] || fail 'the model is kept for words that were dropped'
 TIDIED='Run the tests now.' voice_type start; sleep 0.3; TIDIED='Run the tests now.' voice_type start; TIDIED='Run the tests now.' voice_type stop
 [[ "$(cat "$talk/typed")" == 'Run the tests now.' && -z "$(ls "$talk/run/voice-type")" ]] || fail 'a held key does not type, or a recording was kept'
 TIDIED=$'Run the tests.\n\nThen tell me.' voice_type start; sleep 0.3; TIDIED=$'Run the tests.\n\nThen tell me.' voice_type stop
@@ -236,6 +238,7 @@ bash "$ROOT/tests/test-number-pad.sh"
 bash "$ROOT/tests/test-agent-office.sh"
 bash "$ROOT/tests/test-tailscale.sh"
 bash "$ROOT/tests/test-setup.sh"
+python3 "$ROOT/tests/test-listen-server.py"
 bash "$ROOT/tests/test-voice-key.sh"
 bash "$ROOT/tests/test-release.sh"
 printf 'All workstation behavior checks passed.\n'

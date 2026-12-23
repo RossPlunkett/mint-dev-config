@@ -3,7 +3,8 @@
 # ums, is typed wherever the cursor is. `voice-type` toggles; `voice-type cancel` drops it. For a key that is
 # held while you talk (voice-key: 7 and 8 on the number pad): `voice-type start`, then `voice-type stop`, or
 # `voice-type send`, which also presses Enter.
-# Speech becomes text on this machine (voice/listen-server.py). Only that text goes to
+# Speech becomes text on this machine (voice/listen-server.py), whose model loads while you talk and leaves the memory
+# again after five quiet minutes; `voice-type unload` has it leave now. Only that text goes to
 # Haiku to be tidied; VOICE_TYPE_RAW=1 skips that and nothing leaves the machine.
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
@@ -16,6 +17,10 @@ sounds="$(dirname "$(readlink -f "$0")")/../sounds"
 # Two notes, up when it listens without a key held and down when it no longer does.
 sound() { (paplay "$sounds/listening-$1.wav" >/dev/null 2>&1 &) || true; }
 say() { notify-send -a voice-type -t "${2:-1500}" -h string:x-canonical-private-synchronous:voice-type "$1" 2>/dev/null || true; }
+
+# Tells the listening service that you begin (wake), or don't after all (done). Never waited for: one from before Parakeet
+# doesn't know it, and the recording has begun by then.
+tell() { (curl -fsS --max-time 5 -X POST -H 'x-voice: 1' -H 'x-for: voice-type' -H 'content-length: 0' "$listen/$1" >/dev/null 2>&1 &) || true; }
 
 recording() { [[ -s "$pid" ]] && [[ "$(ps -o comm= -p "$(cat "$pid")" 2>/dev/null)" == pw-record ]]; }
 finish() {
@@ -44,6 +49,7 @@ start() {
     rm -f "$wav"
     pw-record --rate 16000 --channels 1 --format s16 "$wav" >/dev/null 2>&1 &
     printf '%s' "$!" >"$pid"
+    tell wake
     say "$1" 60000
 }
 stop() {
@@ -53,7 +59,7 @@ stop() {
     # Its own file from here on: the next recording may begin before this one is written down.
     mine="$(mktemp "$dir/said.XXXXXX")"
     mv -f "$wav" "$mine"
-    text="$(curl -fsS --max-time 60 -H 'content-type: audio/wav' --data-binary @"$mine" "$listen/transcribe" | python3 -Ic 'import json,sys; print(json.load(sys.stdin)["text"], end="")')" || { rm -f "$mine"; say 'Could not turn that into text' 4000; exit 1; }
+    text="$(curl -fsS --max-time 600 -H 'content-type: audio/wav' -H 'x-for: voice-type' --data-binary @"$mine" "$listen/transcribe" | python3 -Ic 'import json,sys; print(json.load(sys.stdin)["text"], end="")')" || { rm -f "$mine"; say 'Could not turn that into text' 4000; exit 1; }
     rm -f "$mine"
     [[ -n "$text" ]] || { say 'Heard nothing'; exit 0; }
     # On one line: a line break would be typed as Enter, and send it.
@@ -67,7 +73,8 @@ case "${1:-toggle}" in
     start) if ! recording; then start '🎤 Talk. Let go when done.'; fi ;;
     free) if recording; then : >"$free"; sound on; say '🎤 Listening. Tap 7 when done, or 8 to send it.' 600000; fi ;;
     stop | send) if recording; then stop "$1"; fi ;;
-    cancel) if recording; then finish; rm -f "$wav"; say 'Dropped'; fi ;;
+    cancel) if recording; then finish; rm -f "$wav"; tell done; say 'Dropped'; fi ;;
+    unload) curl -fsS --max-time 60 -X POST -H 'x-voice: 1' -H 'content-length: 0' "$listen/free" >/dev/null || { printf 'voice-type: the listening service does not run, or is from before Parakeet\n' >&2; exit 1; } ;;
     tidy) tidy ;;
-    *) printf 'Usage: voice-type [toggle|start|free|stop|send|cancel|tidy]\n' >&2; exit 2 ;;
+    *) printf 'Usage: voice-type [toggle|start|free|stop|send|cancel|unload|tidy]\n' >&2; exit 2 ;;
 esac

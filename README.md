@@ -144,14 +144,17 @@ A third login session, **bspwm**, sits beside Cinnamon and i3 without touching e
 
 ## Talking to the machine
 
-`./scripts/install-voice.sh` adds dictation, like Wispr Flow: run `voice-type`, talk, and run it again. What you said, without the ums, is typed wherever the cursor is. `voice-type cancel` drops it.
+Dictation, like Wispr Flow (`./scripts/install-voice.sh`; bootstrap runs it): run `voice-type`, talk, and run it again. What you said, without the ums, is typed wherever the cursor is. `voice-type cancel` drops it.
 
 **Hold 7 on the number pad, talk, and let go** does the same in whatever window is in front, such as a terminal with Claude Code, with or without the office (`voice-key`, Num Lock on, X11). 7 does not press Enter; **8** does the same and then presses it. Tap either one **twice** to talk without holding it, and tap `7` or `8` when you are done: two notes go up when it starts and down when it ends. One short tap does nothing. The rest of the number pad is the office's.
 
-- Speech becomes text on this machine (`voice-listen.service`, faster-whisper: the graphics card with an NVIDIA driver, else the CPU). Recordings are deleted at once.
+- Speech becomes text on this machine (`voice-listen.service`, Parakeet, on four threads of the processor; no graphics card). Recordings are deleted at once.
+- The model (0.7 GB to download, 0.8 GB in memory) is there only while it is used: it loads as you press the key, while you already talk, and is gone after five quiet minutes, sooner when the machine runs short of memory, never while you talk. `voice-type unload` frees it now. `curl -s localhost:8182/health` says whether it is loaded.
+- Names it should know go in `~/.local/share/voice-listen/words/mine.json`: `{"names": ["Drift Native"], "heard": [["Dana", "Data"]]}`, where `heard` is what it wrote and what you meant. An Agent Office adds its own.
+- `voice/` has the service and its installer; the same files are in the Agent Office's repository, which shares the service: change both.
 - Only the text goes to Haiku, through your Claude sign-in, to be tidied. `VOICE_TYPE_RAW=1` skips that.
-- `--speak` also starts the voices for `agent-voice` and the office's crew (`voice-speak.service`, OmniVoice; wants an NVIDIA card). Voices live in `~/.agent-voice/voices/<name>/` and stay out of Git.
-- `--disable` removes both services. Bootstrap runs none of this.
+- `--speak` also starts the voices for `agent-voice` and the office's crew (`voice-speak.service`, OmniVoice; wants an NVIDIA card). Voices live in `~/.agent-voice/voices/<name>/` and stay out of this repository, which is public: no recording, no copy of a voice and none of its words.
+- `--disable` removes both services.
 - Both start with the machine, except where its Agent Office hosts the voices (`agent-office voice host`): there they start and stop with the office ([Agent Office program](#agent-office-program)), and dictation works while it is on.
 
 ### The number pad and the Agent Office

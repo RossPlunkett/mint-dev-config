@@ -63,6 +63,7 @@ Installation phases:
   - Linux audio and JUCE build dependencies
   - Low-latency audio: pipewire group (realtime), preempt=full threadirqs, performance CPU governor
   - Always on: no sleep or lid suspend, screen stays lit and unlocked
+  - Dictation (7 and 8 on the number pad): speech to text on the processor, 0.8 GB, in memory only while used
   - The number pad for the Agent Office while Num Lock is on, where an office with voice is installed
   - Network: a cable and Wi-Fi side by side, and ssh to tailnet machines by their short names
   - Low-battery warnings at 15, 10 and 5%, on a machine with a battery
@@ -106,6 +107,8 @@ install_editor_and_skills
 "$ROOT/scripts/install-network.sh"
 "$ROOT/scripts/install-battery-warn.sh"
 "$ROOT/scripts/install-always-on.sh"
+# Without it the rest of the machine is as good; it says itself what it misses.
+"$ROOT/scripts/install-voice.sh" || printf 'Dictation is not installed yet. Once that is put right: %s/scripts/install-voice.sh\n' "$ROOT"
 "$ROOT/scripts/install-voice-keys.sh"
 
 if ((WITH_PROJECTS)); then
