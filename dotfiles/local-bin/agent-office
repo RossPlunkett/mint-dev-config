@@ -396,7 +396,7 @@ link_skills() {
   for name in talk-to-me interview-me zoom-in; do
     link="$shared/$name" from="$INSTALL/pi-comms/skills/$name"
     [[ -f "$from/SKILL.md" ]] || continue
-    if [[ -L "$link" && "$(readlink -- "$link")" == */agent-office-*/pi-comms/skills/"$name" ]]; then rm -f -- "$link"; fi
+    if [[ -L "$link" && ( "$(readlink -- "$link")" == */agent-office-*/pi-comms/skills/"$name" || "$(readlink -- "$link")" == "$from" ) ]]; then rm -f -- "$link"; fi
     if [[ -e "$link" || -L "$link" ]]; then say "you have a skill $name of your own, so the office's is not linked: $link"
     else mkdir -p "$shared" && ln -s -- "$from" "$link" || say "the skill $name could not be linked (see above); the office is fine"; fi
   done

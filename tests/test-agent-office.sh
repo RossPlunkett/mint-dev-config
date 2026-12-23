@@ -294,6 +294,12 @@ update
 rm -f "$shared/interview-me" "$claude/interview-me"
 AGENT_OFFICE_REPO="$work/origin" "$prog" install >/dev/null 2>&1 || fail 'install failed'
 [[ "$(readlink "$shared/interview-me")" == "$theirs/interview-me" && -e "$claude/interview-me/SKILL.md" ]] || fail 'install does not link the skills'
+# An install by another name knows its own links again at the next update.
+ln -s "$install" "$HOME/office"
+for _ in 1 2; do out=$(AGENT_OFFICE_INSTALL_DIR="$HOME/office" AGENT_OFFICE_REPO="$work/origin" "$prog" update --anyway 2>&1) || fail "update of $HOME/office failed: $out"; done
+[[ "$out" != *'talk-to-me of your own'* && "$(readlink "$shared/talk-to-me")" == "$HOME/office/pi-comms/skills/talk-to-me" ]] || fail "an install by another name took its own link for the person's: $out"
+for name in talk-to-me interview-me; do rm "$shared/$name"; done
+update; rm "$HOME/office"
 mv "$theirs" "$work/theirs"
 "$ROOT/dotfiles/local-bin/sync-skills" >/dev/null
 [[ ! -L "$shared/talk-to-me" && ! -L "$claude/talk-to-me" && ! -L "$shared/interview-me" && -e "$claude/zoom-in/SKILL.md" ]] || fail 'the skills of an office that is gone are still there'
