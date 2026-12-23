@@ -4,10 +4,11 @@
 #   -r 3600       hourly memory report in the journal (the package default).
 #   -m 8 / -s 10  SIGTERM when available RAM <= 8% and free swap <= 10% (SIGKILL at half),
 #                 before the machine thrashes. On the X230 the kernel OOM killer came too late.
-#   --prefer      Chrome (tabs, Playwright and benchmark browsers) goes first.
+#   --prefer      Chrome (tabs, Playwright and benchmark browsers) and compilers go first: a build is
+#                 started again, an office that is killed takes the boards of its machine away.
 #   --avoid       Pi agents, Claude turns, the office's terminals, the desktop, sshd and the
 #                 container/network daemons are spared.
 # Both regexes match the whole process name (comm, at most 15 characters), hence the anchors.
 # `node` is deliberately in neither list: the office server's comm is `node` too, so
 # preferring node would make the server the first victim.
-EARLYOOM_ARGS="-r 3600 -m 8 -s 10 --prefer (^|/)(chrome|chromium|chrome_crashpad)$ --avoid (^|/)(init|systemd|Xorg|X|sshd|pi|claude|agent-office|agent-office-pt|new-agent-office|gnome-shell|cinnamon|i3|kitty|dockerd|containerd|tailscaled)$"
+EARLYOOM_ARGS="-r 3600 -m 8 -s 10 --prefer (^|/)(chrome|chromium|chrome_crashpad|cc1plus|cc1|clang|ld|ld.lld|mold|rustc|lto1)$ --avoid (^|/)(init|systemd|Xorg|X|sshd|pi|claude|agent-office|agent-office-pt|new-agent-office|gnome-shell|cinnamon|i3|kitty|dockerd|containerd|tailscaled)$"
