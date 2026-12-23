@@ -2,11 +2,24 @@
 # Super+N: switches Num Lock, for keyboards without the key, and says who has the number pad now. With
 # `agent-office voice keys on`, the office has it while Num Lock is on, and the program in front while it is off.
 # `num-lock on`: puts it on, saying nothing: at every login, so that the number pad talks from the start.
+# `num-lock keep`: this machine keeps it on: a keyboard that is plugged in or wakes up may put it off (voice-key looks).
+# Switched off here with Super+N it stays off until it is switched on again, or the next login.
+# `num-lock keep off` ends that.
 set -euo pipefail
+keep="$HOME/.config/mint-dev-config/num-lock-keep" off="${XDG_RUNTIME_DIR:-/tmp}/num-lock.off"
+if [[ "${1:-}" == keep ]]; then
+    if [[ "${2:-}" == off ]]; then rm -f "$keep"; echo 'Num Lock is no longer kept on here.'; exit 0; fi
+    mkdir -p "$(dirname "$keep")"; : >"$keep"; rm -f "$off"
+    echo 'Num Lock is kept on here. Super+N still switches it off.'
+    exit 0
+fi
 if [[ "${1:-}" == on ]]; then
+    rm -f "$off"
     xset q | grep -q 'Num Lock: *on' || xdotool key Num_Lock
     exit 0
 fi
+# Before it is off, so that nobody puts it on again in between.
+if xset q | grep -q 'Num Lock: *on'; then : >"$off"; else rm -f "$off"; fi
 xdotool key Num_Lock
 if xset q | grep -q 'Num Lock: *on'; then
     if systemctl --user is-active --quiet agent-office-voice-keys.service; then said='The office has the number pad.'

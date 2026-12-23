@@ -15,6 +15,7 @@ import time
 from itertools import combinations
 
 from Xlib import X, XK, display, error
+from Xlib.ext import xtest
 
 TYPE = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'voice-type')
 # Held for longer than this (ms) it is talk, shorter a tap; the second tap comes within TWICE (s) of the first.
@@ -22,6 +23,11 @@ SLIP = 300
 TWICE = 0.3
 # A recording nobody ends is written down after this long (s), and not sent.
 LONGEST = 600
+# `num-lock keep`: a keyboard plugged in may put Num Lock off, and then no key of the number pad talks. Looked at every
+# LOOK seconds; one that Super+N switched off stays off.
+KEEP = os.path.expanduser('~/.config/mint-dev-config/num-lock-keep')
+OFF = os.path.join(os.environ.get('XDG_RUNTIME_DIR', '/tmp'), 'num-lock.off')
+LOOK = 2
 # Caps Lock changes nothing, nor do Scroll Lock and the third and fifth level locks.
 LOCKS = [0xff14, 0xfe05, 0xfe13]
 
@@ -65,14 +71,24 @@ class Keys:
             self.d.sync()
         return self.grabbed
 
+    def keep_on(self):
+        numlock = sum(self.masks([XK.XK_Num_Lock]))
+        if not numlock or self.root.query_pointer().mask & numlock or not os.path.exists(KEEP) or os.path.exists(OFF):
+            return
+        code = self.d.keysym_to_keycode(XK.XK_Num_Lock)
+        for event in (X.KeyPress, X.KeyRelease):
+            xtest.fake_input(self.d, event, code)
+        self.d.sync()
+
     def next(self, until):
         """The next press or release, as (pressed, code, ms); None when `until` came first. Not those of a key that repeats."""
         while True:
             while not self.d.pending_events():
-                left = None if until is None else until - time.monotonic()
-                if left is not None and left <= 0:
+                left = LOOK if until is None else until - time.monotonic()
+                if left <= 0:
                     return None
-                select.select([self.d.fileno()], [], [], left)
+                if not select.select([self.d.fileno()], [], [], min(left, LOOK))[0]:
+                    self.keep_on()
             e = self.d.next_event()
             if e.type == X.MappingNotify:
                 self.d.refresh_keyboard_mapping(e)

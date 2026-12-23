@@ -15,7 +15,7 @@ exec 9>"$work/number"; Xvfb -displayfd 9 -screen 0 320x240x24 -nolisten tcp >/de
 for _ in {1..50}; do [[ -s "$work/number" ]] && break; sleep 0.1; done
 [[ -s "$work/number" ]] || fail 'no hidden X server'
 export DISPLAY=":$(cat "$work/number")"
-XDG_RUNTIME_DIR="$work" "$work/bin/voice-key" & key=$!
+HOME="$work" XDG_RUNTIME_DIR="$work" "$work/bin/voice-key" & key=$!
 sleep 0.7
 code="$(xmodmap -pke | awk '/ KP_7( |$)/{print $2; exit}')"
 eight="$(xmodmap -pke | awk '/ KP_8( |$)/{print $2; exit}')"
@@ -31,4 +31,9 @@ hold 0.9; [[ "$(xargs <"$work/calls")" == 'start stop' ]] || fail "holding 7 did
 : >"$work/calls"; xdotool key "$code" sleep 0.1 key "$code"; sleep 0.6; [[ "$(xargs <"$work/calls")" == 'start free' ]] || fail "two taps did: $(xargs <"$work/calls")"
 xdotool key "$eight"; sleep 0.5; [[ "$(xargs <"$work/calls")" == 'start free send' ]] || fail "the tap that ends it did: $(xargs <"$work/calls")"
 : >"$work/calls"; xdotool key "$eight" sleep 0.1 key "$eight" sleep 0.7 key "$code" sleep 0.1 key "$code"; sleep 0.6; [[ "$(xargs <"$work/calls")" == 'start free stop' ]] || fail "8 twice, then 7 twice did: $(xargs <"$work/calls")"
+xdotool key "$lock"; sleep 2.6; locked() { xset q | grep -o 'Num Lock: *[a-z]*' | grep -o '[a-z]*$'; }
+[[ "$(locked)" == off ]] || fail 'put Num Lock on where nobody asked to keep it'
+HOME="$work" XDG_RUNTIME_DIR="$work" "$ROOT/dotfiles/local-bin/num-lock" keep >/dev/null; sleep 2.6
+[[ "$(locked)" == on ]] || fail 'num-lock keep does not keep it on'
+: >"$work/num-lock.off"; xdotool key "$lock"; sleep 2.6; [[ "$(locked)" == off ]] || fail 'Num Lock switched off by hand was put on again'
 printf 'ok - 7 and 8 on the number pad, held with Num Lock on, record and type, and 8 sends\n'

@@ -159,7 +159,7 @@ Dictation, like Wispr Flow (`./scripts/install-voice.sh`; bootstrap runs it): ru
 
 ### The number pad and the Agent Office
 
-With Num Lock on, the number pad belongs to the Agent Office, in every program: hold `.` and talk. With Num Lock off, the program in front has it. It is switched on at every login. **Super+N** (`num-lock`, in bspwm and i3) switches Num Lock, for keyboards without the key, and a notification says who has the number pad now.
+With Num Lock on, the number pad belongs to the Agent Office, in every program: hold `.` and talk. With Num Lock off, the program in front has it. It is switched on at every login; `num-lock keep` also keeps it on when a keyboard is plugged in or wakes up. **Super+N** (`num-lock`, in bspwm and i3) switches Num Lock, for keyboards without the key, and a notification says who has the number pad now.
 
 - `scripts/install-voice-keys.sh` turns it on where an installed office has voice on (its own `agent-office voice keys on`), and changes nothing elsewhere. Bootstrap runs it, and so do `agent-office install` and `office-5379 install`. An office kept somewhere else: `./scripts/install-voice-keys.sh <checkout> <the folder it was started in>`.
 - On a new machine `agent-office setup` turns the voice and the number pad on, when one of your offices makes the voices. By hand: `agent-office voice on`, then `agent-office voice keys on` in a terminal on the desktop. `agent-office voice keys off` undoes it.
