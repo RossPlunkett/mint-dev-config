@@ -325,13 +325,16 @@ stub curl 'for u; do [[ "${last:-}" != -o ]] || out="$u"; last="$u"; done
 if [[ "$u" == */health ]]; then [[ -e "$WORK/on/voice-listen.service" && ! -e "$WORK/mute" ]] && [[ ! -e "$WORK/old" ]] && echo Parakeet
 else echo "download $(basename "$u")" >>"$WORK/calls"; [[ ! -e "$WORK/offline" ]] || exit 6; printf file >"$out"; fi'
 talk="$work/talk"
-mkdir -p "$talk/dotfiles"; cp -r "$ROOT/scripts" "$ROOT/voice" "$talk/"; cp -r "$ROOT/dotfiles/systemd" "$ROOT/dotfiles/applications" "$talk/dotfiles/"
+mkdir -p "$talk/dotfiles"; cp -r "$ROOT/scripts" "$ROOT/voice" "$talk/"; cp -r "$ROOT/dotfiles/systemd" "$ROOT/dotfiles/applications" "$ROOT/dotfiles/wireplumber" "$talk/dotfiles/"
 sed -Ei "s/^[0-9a-f]{64} /$(printf file | sha256sum | cut -d' ' -f1) /" "$talk/voice/install-listen.sh"
 listen="$HOME/.local/share/voice-listen"
 install_voice() { : >"$work/calls"; "$talk/scripts/install-voice.sh"; }
 touch "$work/offline"
 if out="$(install_voice 2>&1)"; then fail 'it installed without internet'; fi
 [[ "$out" == *'no internet, or it broke off'*'run this again'* ]] || fail "without internet it says: $out"
+for to in main.lua.d/51-agent-office-voice.lua wireplumber.conf.d/51-agent-office-voice.conf; do
+    cmp -s "$ROOT/dotfiles/wireplumber/${to##*/}" "$HOME/.config/wireplumber/$to" || fail "the sound system may still remember a mute for the voice: $to"
+done
 rm "$work/offline"
 install_voice >/dev/null
 grep -q 'disable voice-listen.service' "$work/calls" && ! grep -q ' enable ' "$work/calls" && [[ -z "$(on)" ]] || fail 'the voices were put in startup beside an office that hosts them'
