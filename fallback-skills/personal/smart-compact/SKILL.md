@@ -34,7 +34,7 @@ It can type in kitty (with the remote control this repository sets up) and in tm
 
 ## 3. Afterwards
 
-You are told to read the handoff. Read it whole, load the skills it names again before you go on (a compaction keeps only a summary of them), then its files, look at what still runs (a monitor may have ended), and go on. Tell the person in one sentence that you are back.
+You are told to read the handoff. Read it whole, load the skills it names again before you go on (a compaction keeps only a summary of them), then its files, tell the person in one sentence that you are back, and go on with the next step. Don't check on helpers, monitors or other machines: you were gone for a moment only, and what ends reports by itself.
 
 ## When to say so
 
