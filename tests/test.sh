@@ -246,5 +246,6 @@ bash "$ROOT/tests/test-tailscale.sh"
 bash "$ROOT/tests/test-setup.sh"
 python3 "$ROOT/tests/test-listen-server.py"
 bash "$ROOT/tests/test-voice-key.sh"
+bash "$ROOT/tests/test-android-studio.sh"
 bash "$ROOT/tests/test-release.sh"
 printf 'All workstation behavior checks passed.\n'
