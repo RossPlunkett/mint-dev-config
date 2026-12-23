@@ -416,6 +416,7 @@ build_office() {
 }
 
 cmd_install() {
+  use_node
   need_machine
   ! running || die "the office is running: agent-office stop first, then install (it rebuilds the clone it runs from)"
   build_office
@@ -446,6 +447,8 @@ Put that right (here: agent-office tailscale), then update. Or go on without tho
 }
 
 cmd_update() {
+  # Over ssh no terminal has put npm on the PATH.
+  use_node
   need_machine
   [[ -z "${1:-}" || "$1" == --anyway ]] || die "update takes only --anyway"
   [[ -d "$INSTALL/.git" ]] || die "not installed: run agent-office install"
