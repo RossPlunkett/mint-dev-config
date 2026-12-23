@@ -29,8 +29,9 @@ POLL = float(os.environ.get("NEW_MACHINE_POLL") or 10)
 REPOSITORY = "https://github.com/rossplunkett/mint-dev-config.git"
 # The pages a new computer may have opened in this one's browser. These addresses are opened, never one it gives: of that
 # only the part goes in that stands for its own sign-in, when it looks as it should (own_address).
-PAGES = {"tailscale": "https://login.tailscale.com/a/", "github": "https://github.com/login/device", "claude": "https://claude.ai/oauth/authorize?",
+PAGES = {"tailscale": "https://login.tailscale.com/a/", "github": "https://github.com/login/device", "claude": "https://claude.com/cai/oauth/authorize?",
          "device": "https://auth.openai.com/codex/device", "openai": "https://auth.openai.com/oauth/authorize?"}
+CLAUDE_CLIENT = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"  # Claude Code's own, which gives the code to copy
 OPENAI = {"codex_cli_rs": "openid profile email offline_access api.connectors.read api.connectors.invoke", "pi": "openid profile email offline_access"}
 CODE_MINUTES = 15
 
@@ -340,8 +341,16 @@ def own_address(url, pages=PAGES):
     """The address in PAGES that this one of another computer stands for, or None."""
     def rest(page, pattern):
         return page in pages and url.startswith(PAGES[page]) and re.fullmatch(pattern, url[len(PAGES[page]):])
-    if rest("tailscale", r"[A-Za-z0-9]{1,64}") or rest("claude", r"z-[A-Za-z0-9_-]{43}"):
+    if rest("tailscale", r"[A-Za-z0-9]{1,64}"):
         return url
+    if rest("claude", r"[!-~]{1,2000}"):
+        query = dict(urllib.parse.parse_qsl(url.partition("?")[2]))
+        once = {k: query.get(k, "") for k in ("code_challenge", "state")}
+        if all(re.fullmatch(r"[A-Za-z0-9_-]{16,128}", v) for v in once.values()) and re.fullmatch(r"[a-z_:]{1,40}( [a-z_:]{1,40}){0,15}", query.get("scope", "")) \
+                and query.get("client_id") == CLAUDE_CLIENT and query.get("redirect_uri") == "https://platform.claude.com/oauth/code/callback":
+            return PAGES["claude"] + urllib.parse.urlencode({
+                "code": "true", "client_id": CLAUDE_CLIENT, "response_type": "code", "redirect_uri": query["redirect_uri"], "scope": query["scope"],
+                "code_challenge": once["code_challenge"], "code_challenge_method": "S256", "state": once["state"]})
     if rest("github", "") or rest("device", ""):
         return url
     if rest("openai", r"[!-~]{1,2000}"):

@@ -19,7 +19,7 @@ stub() { printf '#!/usr/bin/env bash\n%s\n' "$3" >"$work/$1/$2"; chmod +x "$work
 # The browser and the person at it: a code is pasted from the clipboard, and Claude's is copied from its page.
 stub bin xdg-open 'echo "$1" >>"$WORK/pages"; [[ ! -e "$WORK/nobody" ]] || exit 0
 case "$1" in */device) code="$(cat "$WORK/clip" 2>/dev/null)"; echo "$1 $code" >>"$WORK/pasted"; : >"$WORK/approved-$code" ;;
-*claude.ai*) sleep 0.5; printf "%s#%s" "$CLAUDE_PART" "$CLAUDE_PART" >"$WORK/clip" ;; esac'
+*claude.com/cai/*) sleep 0.5; printf "%s#%s" "$CLAUDE_PART" "$CLAUDE_PART" >"$WORK/clip" ;; esac'
 stub bin xclip '[[ "$*" != *-o* ]] || exec cat "$WORK/clip"; exec cat >"$WORK/clip"'
 stub bin zenity ':'
 # The other computer is a folder, and what belongs to the system there is in it too.
@@ -66,7 +66,9 @@ case "$1 $2" in "auth status") [[ -e ~/.gh ]] ;; "auth login")
     printf "\n! First copy your one-time code: %b\nOpen this URL to continue in your web browser: https://github.com/login/device\n" "$code"
     approved "$code" && touch ~/.gh ;; esac'
 stub there-bin claude '[[ "$BROWSER" == /bin/false ]] || exit 9
-page="https://claude.ai/oauth/authorize?z-$(printf "%s%043d" "$NAME" 0 | head -c 43)"; [[ ! -e ~/hostile ]] || page="https://claude.ai/oauth/authorize?client_id=evil"
+# As Claude Code 2.1 has it; ~/hostile: the same, but back to another address.
+once="$(printf "%s%043d" "$NAME" 0 | head -c 43)" back=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback; [[ ! -e ~/hostile ]] || back=https%3A%2F%2Fevil.example%2Fcb
+page="https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&response_type=code&redirect_uri=$back&scope=org%3Acreate_api_key+user%3Aprofile+user%3Ainference&code_challenge=$once&code_challenge_method=S256&state=$once"
 printf "Opening browser to sign in\nIf the browser did not open, visit:\n%s\nPaste code here if prompted > " "$page"; read -r code || sleep 60; mkdir -p ~/.claude; echo "$code" >~/.claude/.credentials.json; echo "token-of-claude"'
 stub there-bin codex 'if [[ "$*" == "login --device-auth" ]]; then
     [[ ! -e ~/goes-away ]] || { touch ~/away; exit 255; }
@@ -215,11 +217,11 @@ says 'The office tc1 is running.'; says 'tc1 is closed: the key is gone'; says '
 for name in tc1 tc2; do
     [[ "$(cat "$work/there/$name/given")" == "name=$name"$'\npassword=long enough' ]] || fail "$name was given: $(cat "$work/there/$name/given")"
     [[ "$(cat "$work/there/$name/.claude/.credentials.json")" == "$claude_part#$claude_part" ]] || fail "the code did not reach $name"
-    grep -qx "https://login.tailscale.com/a/$name" "$work/pages" && grep -q "^https://claude.ai/oauth/authorize?z-${name}0*$" "$work/pages" || fail "pages opened: $(cat "$work/pages")"
+    grep -qx "https://login.tailscale.com/a/$name" "$work/pages" && grep -q "^https://claude.com/cai/oauth/authorize?.*&code_challenge=${name}0*&" "$work/pages" || fail "pages opened: $(cat "$work/pages")"
     ! grep -qs new-machine "$work/there/$name/.ssh/authorized_keys" && [[ ! -e "$work/there/$name/etc/sudoers.d/new-machine" && ! -e "$work/there/$name/etc/systemd/system/new-machine-end.timer" ]] || fail "$name is still open"
 done
 [[ "$(cat "$keys")" == 'ssh-ed25519 AAAA mine' ]] || fail 'its own key is gone'
-one='github.com/login/device claude.ai/oauth/authorize auth.openai.com/codex/device auth.openai.com/codex/device '
+one='github.com/login/device claude.com/cai/oauth/authorize auth.openai.com/codex/device auth.openai.com/codex/device '
 [[ "$(sed -n '/tailscale/d; s/?.*//; s,https://,,p' "$work/pages" | tr '\n' ' ')" == "$one$one" ]] || fail "the pages, in this order: $(cat "$work/pages")"
 [[ "$(cut -d ' ' -f 2 "$work/pasted" | cut -c 1-2 | tr '\n' ' ')" == 'GH CX PI GH CX PI ' ]] || fail "the codes in the clipboard: $(cat "$work/pasted")"
 [[ ! -s "$work/clip" ]] || fail "still in the clipboard: $(cat "$work/clip")"
