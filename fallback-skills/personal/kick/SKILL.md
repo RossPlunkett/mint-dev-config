@@ -1,9 +1,9 @@
 ---
-name: punt
-description: Hand the current task to a new session through the repository - write it down in temporary-handoffs/, commit only that file and push it. Use only when the person says "punt" or "punt this" (or types /punt), never on your own, and never for "punt on" something, which means put it off. Not the `handoff` skill, which saves to the system's temporary folder.
+name: kick
+description: Hand the current task to a new session through the repository - write it down in temporary-handoffs/, commit only that file and push it. Use only when the person says "kick", "kick it" or "kick this" (or types /kick; "punt", its old name, means the same), never on your own, and never for "kick off" something, which means start it. Not the `handoff` skill, which saves to the system's temporary folder.
 ---
 
-# Punt
+# Kick
 
 The person wants to close this session and go on in a new one. Do it at once, and ask nothing. Start no new work, and leave everything as it is: uncommitted and staged files, stashes, running programs.
 
@@ -13,7 +13,7 @@ Run `git status`, `git log -5 --oneline` and `git stash list` in the repository 
 
 ## 2. Write
 
-Write the text to a new file in the system's temporary folder, outside the repository. The reader is an agent on any machine who knows nothing of this session. The first line is a title; pick-up reads it aloud, so make it a short, plain name for the task.
+Write the text to a new file in the system's temporary folder, outside the repository. The reader is an agent on any machine who knows nothing of this session. The first line is a title; catch reads it aloud, so make it a short, plain name for the task.
 
 ```markdown
 # <The task, in a few plain words>
@@ -50,17 +50,17 @@ Write the text to a new file in the system's temporary folder, outside the repos
 From inside the repository, run the script next to this file:
 
 ```bash
-bash <this skill's folder>/scripts/punt-git save <short-topic> <the file>
+bash <this skill's folder>/scripts/kick-git save <short-topic> <the file>
 ```
 
-It names the punt, adds what git knows, commits that one file and pushes it, on the current branch or on one of its own. It never touches the checkout, the index or the local branch, so don't commit, stash, pull or push around it. The repository's own checks may run before the push: allow ten minutes.
+It names the kick, adds what git knows, commits that one file and pushes it, on the current branch or on one of its own. It never touches the checkout, the index or the local branch, so don't commit, stash, pull or push around it. The repository's own checks may run before the push: allow ten minutes.
 
 When it refuses the text, fix the text and run it again. When it names several remotes, choose with `save --remote <name> …`.
 
 ## 4. End
 
-End with one sentence: what you punted, and that a new session can pick it up. "I punted the login fix, and a new session can pick it up."
+End with one sentence: what you kicked, and that a new session can catch it. "I kicked the login fix, and a new session can catch it."
 
-When the script says the punt is not pushed, that sentence says so instead: "I punted the login fix, but only on this machine, because the repository has no remote."
+When the script says the kick is not pushed, that sentence says so instead: "I kicked the login fix, but only on this machine, because the repository has no remote."
 
 Where you speak aloud, that sentence is what you say.

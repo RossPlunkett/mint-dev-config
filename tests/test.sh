@@ -265,7 +265,7 @@ if command -v i3 >/dev/null 2>&1; then
 fi
 python3 "$ROOT/tests/test-browser-launcher.py"
 bash "$ROOT/tests/test-skills.sh"
-bash "$ROOT/tests/test-punt.sh"
+bash "$ROOT/tests/test-kick.sh"
 bash "$ROOT/tests/test-number-pad.sh"
 bash "$ROOT/tests/test-agent-office.sh"
 bash "$ROOT/tests/test-tailscale.sh"

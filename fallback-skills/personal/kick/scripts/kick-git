@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# The git half of the punt and pick-up skills.
+# The git half of the kick and catch skills.
 #
-#   punt-git save [--remote NAME] TOPIC FILE   commit FILE as a new punt, alone, and push it
-#   punt-git take [--remote NAME] [WORDS]      take the newest waiting punt (whose name has WORDS)
+#   kick-git save [--remote NAME] TOPIC FILE   commit FILE as a new kick, alone, and push it
+#   kick-git take [--remote NAME] [WORDS]      take the newest waiting kick (whose name has WORDS)
 #
 # Commits are built with plumbing and an index of their own, so the checkout,
 # index, stash and current branch stay exactly as they are. Nothing is ever
@@ -14,7 +14,7 @@ ATTEMPTS=6
 export GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0
 
 say() { printf '%s\n' "$*"; }
-die() { printf 'punt-git: %s\n' "$*" >&2; exit 2; }
+die() { printf 'kick-git: %s\n' "$*" >&2; exit 2; }
 
 remote='' default='' problem=''
 declare -A heads=()
@@ -135,8 +135,8 @@ commit_tree() {
     local tree
     tree="$(private_index write-tree --missing-ok)"
     if ! git config user.email >/dev/null && [[ -z "${GIT_COMMITTER_EMAIL:-}${EMAIL:-}" ]]; then
-        export GIT_AUTHOR_NAME=punt GIT_AUTHOR_EMAIL=punt@localhost
-        export GIT_COMMITTER_NAME=punt GIT_COMMITTER_EMAIL=punt@localhost
+        export GIT_AUTHOR_NAME=kick GIT_AUTHOR_EMAIL=kick@localhost
+        export GIT_COMMITTER_NAME=kick GIT_COMMITTER_EMAIL=kick@localhost
     fi
     git commit-tree "$tree" ${1:+-p "$1"} -m "$2"
 }
@@ -158,12 +158,12 @@ unfinished() {
     done
 }
 
-# Commit the punt on top of $1, for branch $2. $3 says where the work can be had.
-build_punt() {
+# Commit the kick on top of $1, for branch $2. $3 says where the work can be had.
+build_kick() {
     local base="$1" target="$2" source="$3" blob changed operation
     {
         cat "$work/text"
-        printf '\n\n## Git, as the punt script found it\n\n'
+        printf '\n\n## Git, as the kick script found it\n\n'
         if [[ -z "$head" ]]; then
             say "- The work: branch \`$branch\`, with no commit yet."
         else
@@ -175,26 +175,26 @@ build_punt() {
         [[ -z "$operation" ]] || say "- A $operation was in progress. It exists only in the checkout this was written in."
         changed="$({ git status --porcelain 2>/dev/null || true; } | wc -l)"
         ((changed == 0)) || say "- Uncommitted paths: $changed. They exist only in the checkout this was written in; another machine doesn't have them."
-    } >"$work/punt.md"
-    blob="$(git hash-object -w --stdin <"$work/punt.md")"
+    } >"$work/kick.md"
+    blob="$(git hash-object -w --stdin <"$work/kick.md")"
     start_tree "$base"
     private_index update-index --add --cacheinfo "100644,$blob,$DIR/$stem.md" ||
         die "$DIR/$stem.md cannot be added on top of $base; nothing was committed"
-    commit="$(commit_tree "$base" "punt: $title$(quiet_builds "$target")"$'\n\n'"Session: $session")"
+    commit="$(commit_tree "$base" "kick: $title$(quiet_builds "$target")"$'\n\n'"Session: $session")"
 }
 
 keep_here() {
     local source='Its commits may exist only on the machine this was written on.'
     [[ -z "$rescued" ]] || source="Its commits are on the remote, branch \`$stem\`."
-    build_punt "$head" "$stem" "$source"
-    git update-ref -m punt "refs/heads/$stem" "$commit" ''
+    build_kick "$head" "$stem" "$source"
+    git update-ref -m kick "refs/heads/$stem" "$commit" ''
     say "Kept: $DIR/$stem.md"
     say "Where: only on this machine, on local branch $stem. It is NOT pushed."
     say "Why: $problem"
 }
 
 saved() {
-    say "Punted: $DIR/$stem.md"
+    say "Kicked: $DIR/$stem.md"
     say "Where: remote $remote, branch $1"
     [[ -z "$2" ]] || say "Work: $2"
     if [[ "$1" == "$branch" ]]; then
@@ -207,7 +207,7 @@ saved() {
 save() {
     local topic="$1" file="$2" now base target source tip status attempt
     [[ -s "$file" ]] || die "no text in $file"
-    # The skill runs it again with --remote; a punt kept now would wait twice.
+    # The skill runs it again with --remote; a kick kept now would wait twice.
     [[ -n "$remote" || "$problem" != several* ]] || die "$problem. Nothing was committed"
     [[ "$(head -n 1 "$file")" == '# '?* ]] || die "the first line of $file must be a title: # What the task is"
     if grep -nE 'BEGIN [A-Z ]*PRIVATE KEY|(^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}|gh[opsur]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|://[^/@[:space:]]+:[^/@[:space:]]+@' "$file" |
@@ -229,7 +229,7 @@ save() {
     topic="${topic#-}" topic="${topic%-}" topic="${topic:-work}"
     now="$(date +%s)"
     stem='' rescued='' commit=''
-    name_it() { stem="punt-$(date -u -d "@$now" +%Y-%m-%d-%H%M%S)-$topic"; now=$((now + 1)); rescued=''; }
+    name_it() { stem="kick-$(date -u -d "@$now" +%Y-%m-%d-%H%M%S)-$topic"; now=$((now + 1)); rescued=''; }
     name_it
     while git show-ref --verify --quiet "refs/heads/$stem"; do name_it; done
 
@@ -253,7 +253,7 @@ save() {
             target="$branch"
             source="Its commits are on the remote, branch \`$branch\`."
         elif [[ -n "$tip" ]]; then
-            # A shared branch, or one somebody else pushed to: only the punt goes on
+            # A shared branch, or one somebody else pushed to: only the kick goes on
             # top of theirs. Commits the remote lacks get a branch of their own.
             target="$branch" base="$tip"
             if [[ -n "$(git ls-tree "$tip" -- "$DIR/$stem.md")" ]]; then name_it; continue; fi
@@ -267,12 +267,12 @@ save() {
             fi
         fi
         problem=''
-        build_punt "$base" "$target" "$source"
+        build_kick "$base" "$target" "$source"
         status=0; push_commit "$commit" "$target" || status=$?
         ((status != 2)) || continue
         if ((status == 1)) && [[ "$target" != "$stem" ]]; then
             target="$stem" source="Its commits are on the remote, branch \`$stem\`."
-            build_punt "$head" "$target" "$source"
+            build_kick "$head" "$target" "$source"
             local refused="$problem"
             status=0; push_commit "$commit" "$target" || status=$?
             [[ $status != 0 ]] || problem="$refused"
@@ -293,7 +293,7 @@ on_remote() {
 
 # --- take ---------------------------------------------------------------------
 
-names_in() { git ls-tree --name-only -z "$1" -- "$2/" | tr '\0' '\n' | sed 's#.*/##' | grep -E '^punt-.+\.md$' || true; }
+names_in() { git ls-tree --name-only -z "$1" -- "$2/" | tr '\0' '\n' | sed 's#.*/##' | grep -E '^(kick|punt)-.+\.md$' || true; }
 
 # Fill $work/waiting with "name<TAB>where<TAB>branch<TAB>commit", the best place first.
 find_waiting() {
@@ -325,7 +325,7 @@ find_waiting() {
         names_in "$sha" "$DIR" | { grep -Fvx -f "$work/done" || true; } | while read -r file; do
             printf '%s\t%s\t%s\t%s\n' "$file" "$ref" "$name" "$sha"
         done
-    done <"$work/places" | LC_ALL=C sort -s -t $'\t' -k1,1r | awk -F '\t' '!seen[$1]++' >"$work/waiting"
+    done <"$work/places" | LC_ALL=C sort -s -t $'\t' -k1.6,1r | awk -F '\t' '!seen[$1]++' >"$work/waiting"
 }
 
 take() {
@@ -335,7 +335,7 @@ take() {
         IFS=$'\t' read -r file where from sha < <(awk -F '\t' -v w="${words// /-}" 'index(tolower($1), tolower(w))' "$work/waiting") || true
         if [[ -z "${file:-}" ]]; then
             if [[ -n "$words" && -s "$work/waiting" ]]; then
-                say "No waiting punt is named like \"$words\". Waiting:"
+                say "No waiting kick is named like \"$words\". Waiting:"
                 cut -f1 "$work/waiting"
             else
                 say 'Nothing is waiting.'
@@ -351,7 +351,7 @@ take() {
         start_tree "$sha"
         private_index update-index --force-remove -- "$DIR/$file"
         private_index update-index --add --cacheinfo "${entry%% *},${entry##* },$DIR/done/$file"
-        done_commit() { commit_tree "$sha" "punt picked up: ${file%.md}$(quiet_builds "$1")"$'\n\n'"Session: $session"; }
+        done_commit() { commit_tree "$sha" "kick caught: ${file%.md}$(quiet_builds "$1")"$'\n\n'"Session: $session"; }
         marked=''
         if [[ "$where" == remote ]]; then
             for target in "$from" "$marker"; do
@@ -363,26 +363,26 @@ take() {
         elif [[ "$where" == local && "$from" == "${file%.md}" &&
             -z "$(git for-each-ref --format='%(worktreepath)' "refs/heads/$from")" ]]; then
             mark="$(done_commit "$from")" || die "the mark for $file could not be written; nothing was changed"
-            git update-ref -m 'punt picked up' "refs/heads/$from" "$mark" "$sha" 2>/dev/null || continue
-            marked="local branch $from, as the punt itself is only on this machine"
+            git update-ref -m 'kick caught' "refs/heads/$from" "$mark" "$sha" 2>/dev/null || continue
+            marked="local branch $from, as the kick itself is only on this machine"
         fi
         if [[ -z "$marked" ]]; then
             mark="$(done_commit "$marker")" || die "the mark for $file could not be written; nothing was changed"
-            git update-ref -m 'punt picked up' "refs/heads/$marker" "$mark" '' 2>/dev/null || continue
+            git update-ref -m 'kick caught' "refs/heads/$marker" "$mark" '' 2>/dev/null || continue
             marked="local branch $marker only${problem:+ ($problem)}"
             [[ "$where" == local ]] || marked+='; other machines still see it waiting'
         fi
 
-        say "Picked up: $file"
+        say "Caught: $file"
         if [[ "$where" == local ]]; then say "Found on: local branch $from"; else say "Found on: remote $remote, branch $from"; fi
         say "Marked done on: $marked"
-        [[ -n "$online" || -z "$remote" ]] || say "Newer punts may exist: $problem"
+        [[ -n "$online" || -z "$remote" ]] || say "Newer kicks may exist: $problem"
         others="$(cut -f1 "$work/waiting" | { grep -Fxv -- "$file" || true; })"
         if [[ -n "$others" ]]; then
             say "Still waiting: $(wc -l <<<"$others")"
             sed 's/^/  /' <<<"$others"
         fi
-        say '--- the punt ---'
+        say '--- the kick ---'
         git cat-file blob "${entry##* }"
         return
     done

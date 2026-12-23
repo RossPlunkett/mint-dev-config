@@ -187,6 +187,14 @@ retire_native_links() {
 
 unlink_managed
 
+# Skills that go by another name now: our own copies under the old one go, a skill of the person's stays.
+for name in punt pick-up; do
+    if [[ -f "$STORE/$name/.mint-dev-config-managed" ]]; then
+        rm -rf -- "${STORE:?}/$name"
+        log retired "$name"
+    fi
+done
+
 failed=()
 for row in "${rows[@]}"; do
     IFS=$'\t' read -r source subdir name <<<"$row"

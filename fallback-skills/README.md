@@ -109,6 +109,6 @@ around it. Only the files inside each skill directory are bundled.
 - `show-me`: copied from `RossPlunkett/new-agent-office` `cli-skills/show-me`. MIT
   license from HumanLayer, in its `LICENSE`.
 - `runoffice`: written here; drives `dotfiles/local-bin/office-open`.
-- `punt` and `pick-up`: written here. `pick-up` runs the script in `punt`, so the
+- `kick` and `catch` (once `punt` and `pick-up`): written here. `catch` runs the script in `kick`, so the
   two are installed together. Not related to Matt Pocock's `handoff`, which saves
   to the system's temporary folder.
