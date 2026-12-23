@@ -7,7 +7,7 @@
 # again after five quiet minutes; `voice-type unload` has it leave now. Only that text goes to
 # Haiku to be tidied; VOICE_TYPE_RAW=1 skips that and nothing leaves the machine.
 # For programs that speak to you, in $XDG_RUNTIME_DIR/voice-type: while `pid` names a running pw-record, you talk, and they
-# are silent until a second and a half after it; when `tapped` gets newer, you tapped the key shortly, and what they were
+# are silent; three quarters of a second after it they go on, or after a second and a half begin; when `tapped` gets newer, you tapped the key shortly, and what they were
 # saying ends for good.
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
@@ -24,37 +24,6 @@ say() { notify-send -a voice-type -t "${2:-1500}" -h string:x-canonical-private-
 # Tells the listening service that you begin (wake), or don't after all (done). Never waited for: one from before Parakeet
 # doesn't know it, and the recording has begun by then.
 tell() { (curl -fsS --max-time 5 -X POST -H 'x-voice: 1' -H 'x-for: voice-type' -H 'content-length: 0' "$listen/$1" >/dev/null 2>&1 &) || true; }
-
-# The Agent Office's speech (until the office itself looks at `pid`): silent at once while you talk, on again three
-# quarters of a second after. Muted too, as its player has up to two seconds of sound in store. One of these at a time.
-hush() {
-    (
-        exec 9>"$dir/hush.lock"; flock -n 9 || exit 0
-        python3 - "$dir/pid" <<'PY'
-import json, os, signal, subprocess, sys, time
-held, quiet, began = {}, time.time(), time.time()
-def talking():
-    try: return open(f"/proc/{open(sys.argv[1]).read().strip()}/comm").read().strip() == "pw-record"
-    except OSError: return False
-def do(i, pid, stop):
-    try: os.kill(pid, signal.SIGSTOP if stop else signal.SIGCONT)
-    except OSError: pass
-    subprocess.run(["pactl", "set-sink-input-mute", str(i), "1" if stop else "0"], stderr=subprocess.DEVNULL)
-try:
-    while time.time() - quiet < 0.75 and time.time() - began < 900:
-        if talking(): quiet = time.time()
-        try: found = json.loads(subprocess.run(["pactl", "-f", "json", "list", "sink-inputs"], capture_output=True, text=True).stdout or "[]")
-        except ValueError: found = []
-        for i in found:
-            p = i.get("properties", {})
-            if i["index"] not in held and p.get("application.name") == "Agent office" and p.get("application.process.binary") in ("paplay", "pacat"):
-                held[i["index"]] = int(p.get("application.process.id", 0)); do(i["index"], held[i["index"]], True)
-        time.sleep(0.05)
-finally:
-    for i, pid in held.items(): do(i, pid, False)
-PY
-    ) >/dev/null 2>&1 &
-}
 
 recording() { [[ -s "$pid" ]] && [[ "$(ps -o comm= -p "$(cat "$pid")" 2>/dev/null)" == pw-record ]]; }
 finish() {
@@ -81,7 +50,6 @@ tidy() {
 start() {
     curl -fsS --max-time 2 "$listen/health" >/dev/null || { say 'The listening service is not running: systemctl --user start voice-listen' 5000; exit 1; }
     rm -f "$wav"
-    hush
     pw-record --rate 16000 --channels 1 --format s16 "$wav" >/dev/null 2>&1 &
     printf '%s' "$!" >"$pid"
     tell wake
