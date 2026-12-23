@@ -1,0 +1,373 @@
+#!/usr/bin/env python3
+"""The clipboards of your machines, from any of them.
+
+  clip                         which machines can be reached now
+  clip to <name> [<name> ...]  this machine's clipboard, onto theirs
+  clip to all                  onto every machine that is on
+  ... | clip to <name>         what is piped in, onto theirs
+  clip from <name>             its clipboard, onto this machine's
+  clip from <name> --print     its clipboard, written out here (a pipe, a file); this machine's stays as it is
+
+Text and PNG images (a screenshot), up to 20 MB. If anything goes wrong, the clipboard that was to change stays as it is.
+clip never logs what a clipboard holds, nor puts it on the disk or in a command line.
+Exit: 0 done, 1 not (all) done, 2 not understood.
+"""
+import concurrent.futures, ipaddress, json, os, re, select, shlex, stat, subprocess, sys, threading, uuid
+
+LIMIT = 20_000_000
+NAME = r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
+PNG = b"\x89PNG\r\n\x1a\n"
+
+# What runs beside the clipboard: on the other machine over ssh, and here just the same. It needs nothing installed there
+# but xclip. It answers with one line (a mark, a word, the kind, the length), and then the content.
+BESIDE = r'''
+import os, re, subprocess, sys, threading
+action, mark, where, limit = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
+PROC = os.environ.get("CLIP_PROC", "/proc")
+DESKTOPS = {"bspwm", "i3", "cinnamon-sessio", "cinnamon", "mate-session", "xfce4-session", "gnome-session-b", "openbox"}
+
+def answer(word, kind="-", data=b""):
+    sys.stdout.buffer.write(f"\n{mark} {word} {kind} {len(data)}\n".encode() + data)
+    sys.stdout.buffer.flush()
+    os._exit(0)
+
+def own(display):
+    """:0 for :0.0 and unix:0; nothing for one that ssh forwards from elsewhere."""
+    found = re.fullmatch(r"(?:unix)?(:\d+)(?:\.\d+)?", display or "")
+    return found and found[1]
+
+def ask(*command):
+    try:
+        return subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5).stdout
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return ""
+
+def session():
+    """The surroundings of the person's own desktop, or None. Other displays (a test's, an agent's) are not it."""
+    if where == "here" and own(os.environ.get("DISPLAY")):
+        return dict(os.environ)
+    running = []
+    for pid in filter(str.isdigit, os.listdir(PROC)):
+        try:
+            if os.stat(f"{PROC}/{pid}").st_uid != os.getuid():
+                continue
+            with open(f"{PROC}/{pid}/environ", "rb") as f:
+                has = dict(v.split("=", 1) for v in os.fsdecode(f.read()).split("\0") if "=" in v)
+            with open(f"{PROC}/{pid}/comm") as f:
+                running.append((f.read().strip(), own(has.get("DISPLAY")), has.get("XAUTHORITY")))
+        except (OSError, ValueError):
+            pass
+    sessions = []
+    for name in ask("loginctl", "show-user", str(os.getuid()), "-p", "Sessions", "--value").split():
+        s = dict(l.split("=", 1) for l in ask("loginctl", "show-session", name, "-p", "Display", "-p", "Class", "-p", "State").splitlines() if "=" in l)
+        if own(s.get("Display")) and s.get("Class") == "user" and s.get("State") != "closing":
+            sessions.append((s.get("State") != "active", own(s["Display"])))
+    displays = [d for _, d in sorted(sessions)] or sorted({d for comm, d, _ in running if d and comm in DESKTOPS})
+    if not displays:
+        return None
+    env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "XAUTHORITY")}
+    env["DISPLAY"] = displays[0]
+    keys = [a for _, d, a in running if d == displays[0] and a and os.path.exists(a)] + [os.path.expanduser("~/.Xauthority")]
+    if os.path.exists(keys[0]):
+        env["XAUTHORITY"] = keys[0]
+    return env
+
+def held(target):
+    """What the clipboard gives for this target; nothing when it has none."""
+    p = subprocess.Popen(["xclip", "-selection", "clipboard", "-o", "-t", target], env=env,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    late = []
+    timer = threading.Timer(15, lambda: (late.append(1), p.kill()))
+    timer.start()
+    data = p.stdout.read(limit + 1)
+    if len(data) > limit:
+        p.kill()
+    said = p.stderr.read(2000)
+    code = p.wait()
+    timer.cancel()
+    if late:
+        answer("slow")
+    if len(data) > limit:
+        answer("big")
+    if code and b"open display" in said:
+        answer("closed")
+    return b"" if code else data
+
+data = b""
+if action == "put":
+    kind, _, size = sys.stdin.buffer.readline(100).decode("ascii", "replace").strip().partition(" ")
+    data = sys.stdin.buffer.read(limit + 1)
+    if kind not in ("text", "image") or str(len(data)) != size or not data:
+        answer("broken")
+try:
+    env = session()
+    if env is None:
+        answer("nobody")
+    targets = held("TARGETS").decode("ascii", "replace").split()
+    if action == "look":
+        answer("ok")
+    if action == "put":
+        # It stays behind to hand the content out. Nothing of ours may stay open in it, or ssh would wait for it.
+        code = subprocess.run(["xclip", "-selection", "clipboard", "-i", "-t", "UTF8_STRING" if kind == "text" else "image/png"],
+                              env=env, input=data, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, timeout=30).returncode
+        answer("failed" if code else "ok")
+    for target in ("UTF8_STRING", "text/plain;charset=utf-8", "text/plain", "STRING", "image/png"):
+        if target in targets:
+            data = held(target)
+            if target == "STRING":
+                data = data.decode("latin-1").encode()
+            answer("ok" if data else "empty", "image" if target == "image/png" else "text", data)
+    answer("other" if set(targets) - {"TARGETS", "TIMESTAMP", "MULTIPLE", "SAVE_TARGETS"} else "empty")
+except FileNotFoundError:
+    answer("xclip")
+except subprocess.TimeoutExpired:
+    answer("slow")
+'''
+
+WORDS = {
+    "nobody": "nobody is logged in to its desktop",
+    "closed": "its desktop does not let clip in",
+    "xclip": "xclip is missing: sudo apt-get install xclip",
+    "slow": "the program that holds its clipboard does not answer",
+    "big": f"its clipboard holds more than {LIMIT // 1_000_000} MB",
+    "empty": "its clipboard is empty",
+    "other": "its clipboard holds something that is not text or a PNG image",
+    "broken": "the connection broke halfway",
+    "failed": "its clipboard did not take it",
+}
+OFF = "it is off, or not in the network"
+
+
+class Failed(Exception):
+    pass
+
+
+def die(text, code=1):
+    print(f"clip: {text}", file=sys.stderr)
+    sys.exit(code)
+
+
+def plain(text):
+    """Without what would steer this terminal: the text is another computer's."""
+    return re.sub(r"\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b.|[\x00-\x08\x0b-\x1f\x7f-\x9f]", "", text)
+
+
+def kind_of(data):
+    if data.startswith(PNG):
+        return "image"
+    try:
+        return None if "\0" in data.decode() else "text"
+    except UnicodeDecodeError:
+        return None
+
+
+def tailnet():
+    """This machine's name, and your other Linux machines: {name: address, or None when it is off}. No phones, nobody else's."""
+    try:
+        status = json.loads(subprocess.run(["tailscale", "status", "--json"], stdin=subprocess.DEVNULL, capture_output=True, timeout=10).stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        status = {}
+    if status.get("BackendState") != "Running":
+        die("Tailscale is not on here, so no other machine can be reached. To put it on: sudo tailscale up")
+    label = lambda node: (node.get("DNSName") or "").split(".")[0].lower()
+    me, found = status.get("Self") or {}, {}
+    for node in (status.get("Peer") or {}).values():
+        mine = node.get("UserID") == me.get("UserID") or "tag:office" in (node.get("Tags") or [])
+        if not mine or node.get("OS") != "linux" or not re.fullmatch(NAME, label(node)):
+            continue
+        try:
+            found[label(node)] = str(ipaddress.ip_address(node["TailscaleIPs"][0])) if node.get("Online") else None
+        except (KeyError, IndexError, TypeError, ValueError):
+            found[label(node)] = None
+    return label(me), dict(sorted(found.items()))
+
+
+def ssh(name, address):
+    # Always over Tailscale, to the very machine in its list: Tailscale vouches for it, so its ssh key may be new here.
+    # Nothing is forwarded: with X11 forwarded, "its" clipboard would be this one.
+    options = ("BatchMode=yes", "ConnectTimeout=6", "ServerAliveInterval=5", "ServerAliveCountMax=3", "LogLevel=ERROR",
+               f"HostName={address}", f"HostKeyAlias={name}", "ProxyCommand=tailscale nc %h %p", "StrictHostKeyChecking=accept-new",
+               "ControlMaster=no", "ControlPath=none", "ClearAllForwardings=yes", "RemoteCommand=none", "PermitLocalCommand=no")
+    return ["ssh", "-T", "-x", "-a", *(part for o in options for part in ("-o", o)), "--", name]
+
+
+def memory(data=b""):
+    """A file that is only in memory."""
+    f = os.fdopen(os.memfd_create("clip"), "w+b")
+    f.write(data)
+    f.seek(0)
+    return f
+
+
+def beside(action, name=None, address=None, kind="", data=b"", patience=20):
+    """(kind, content) from beside that machine's clipboard, or this one's. All it says is checked, and none of it is run."""
+    mark = uuid.uuid4().hex
+    command = ["python3", "-I", "-c", BESIDE, action, mark, "there" if name else "here", str(LIMIT)]
+    if name:
+        command = [*ssh(name, address), shlex.join(command)]
+    late = []
+    with memory(f"{kind} {len(data)}\n".encode() + data if data else b"") as into, memory() as said:
+        p = subprocess.Popen(command, stdin=into, stdout=subprocess.PIPE, stderr=said)
+        timer = threading.Timer(patience, lambda: (late.append(1), p.kill()))
+        timer.start()
+        out = p.stdout.read(LIMIT + 100_000)
+        p.stdout.close()
+        code = p.wait()
+        timer.cancel()
+        said.seek(0)
+        why = plain(said.read(5000).decode(errors="replace")).strip().splitlines()
+    if late:
+        raise Failed("it does not answer")
+    head = re.search(rb"(?:^|\n)" + mark.encode() + rb" ([a-z]+) (text|image|-) (\d{1,9})\n", out)
+    if not head:
+        raise Failed(f"ssh does not get in: {why[-1][:200]}" if name and code == 255 and why else
+                     "it does not answer" if name and code == 255 else "it gave no answer that clip understands")
+    word, kind, content = head[1].decode(), head[2].decode(), out[head.end():]
+    if word != "ok":
+        raise Failed(WORDS.get(word, "it gave no answer that clip understands"))
+    if len(content) != int(head[3]):
+        raise Failed(WORDS["broken"])
+    if action == "get" and (not content or kind_of(content) != kind):
+        raise Failed(WORDS["other"])
+    return kind, content
+
+
+def piped():
+    """What is piped in, or None. A terminal, /dev/null and nothing at all are not a pipe."""
+    try:
+        mode = os.fstat(0).st_mode
+    except OSError:
+        return None
+    if not (stat.S_ISFIFO(mode) or stat.S_ISREG(mode) or stat.S_ISSOCK(mode)):
+        return None
+    if not select.select([0], [], [], 3)[0]:
+        print("clip: waiting for what is piped in. To send this machine's clipboard instead: clip to <name> </dev/null", file=sys.stderr)
+    with os.fdopen(0, "rb", closefd=False) as f:
+        return f.read(LIMIT + 1)
+
+
+def every(machines, work):
+    """At the same time, so that one that is off keeps nobody waiting. Says each as it comes; returns how many failed."""
+    failed = 0
+    with concurrent.futures.ThreadPoolExecutor(max(1, len(machines))) as pool:
+        jobs = {pool.submit(work, name, address): name for name, address in machines.items()}
+        for job in concurrent.futures.as_completed(jobs):
+            try:
+                print(f"{jobs[job]}: {job.result()}", flush=True)
+            except Failed as e:
+                failed += 1
+                print(f"{jobs[job]}: {e}", file=sys.stderr, flush=True)
+    return failed
+
+
+def usage():
+    return "\n".join(__doc__.splitlines()[2:8])
+
+
+def show():
+    me, known = tailnet()
+    def look(name, address):
+        try:
+            beside("look", name, address)
+            return "ready"
+        except Failed as e:
+            return str(e)
+    print(f"This machine is {me}. " + ("The others:" if known else "There is no other of yours in this network."), flush=True)
+    every({n: a for n, a in known.items() if a}, look)
+    for name in (n for n, a in known.items() if not a):
+        print(f"{name}: {OFF}")
+    print("\n" + usage())
+
+
+def chosen(names, known, me):
+    for name in names:
+        if name == me:
+            die(f"{name} is this machine.", 2)
+        if name not in known:
+            die(f"there is no machine called {name}. There are: {', '.join(known) or 'none'}", 2)
+    return {name: known[name] for name in names}
+
+
+def to(names):
+    me, known = tailnet()
+    if names == ["all"]:
+        machines = {n: a for n, a in known.items() if a}
+        if not machines:
+            die("no other machine is on.")
+    else:
+        machines = chosen(names, known, me)
+    data = piped()
+    if data is None:
+        try:
+            kind, data = beside("get", patience=40)
+        except Failed as e:
+            die(f"nothing was sent. This machine: {e}")
+    else:
+        kind = kind_of(data)
+        if not data:
+            die("nothing was sent: what was piped in is empty. To send this machine's clipboard: clip to <name> </dev/null")
+        if len(data) > LIMIT:
+            die(f"nothing was sent: it is more than {LIMIT // 1_000_000} MB.")
+        if not kind:
+            die("nothing was sent: it is not text or a PNG image.")
+
+    def put(name, address):
+        if not address:
+            raise Failed(OFF)
+        beside("put", name, address, kind, data, patience=30 + len(data) // 200_000)
+        return f"the {kind} is on its clipboard"
+    return 1 if every(machines, put) else 0
+
+
+def fetch(name, printing):
+    me, known = tailnet()
+    address = chosen([name], known, me)[name]
+    try:
+        if not address:
+            raise Failed(OFF)
+        kind, data = beside("get", name, address, patience=130)
+    except Failed as e:
+        die(f"{name}: {e}. Nothing changed here.")
+    if not printing:
+        try:
+            beside("put", kind=kind, data=data, patience=40)
+        except Failed as e:
+            die(f"nothing changed here. This machine: {e}")
+        print(f"The {kind} from {name} is on this machine's clipboard.")
+        return 0
+    if sys.stdout.isatty():
+        if kind == "image":
+            die(f"it is an image. Into a file: clip from {name} --print >image.png")
+        # On a terminal, only what cannot steer it. A pipe gets every byte as it is.
+        data = plain(data.decode()).encode()
+        data += b"" if data.endswith(b"\n") else b"\n"
+    sys.stdout.buffer.write(data)
+    sys.stdout.buffer.flush()
+    return 0
+
+
+def main(words):
+    if not words:
+        return show()
+    if words in (["-h"], ["--help"], ["help"]):
+        return print(__doc__.strip())
+    printing = words[0] == "from" and "--print" in words[1:]
+    names = [w.lower() for w in words[1:] if not (printing and w == "--print")]
+    for name in names:
+        if not re.fullmatch(NAME, name):
+            die(f"{plain(name)!r} is not the name of a machine. To see them: clip", 2)
+    if words[0] == "to" and names and ("all" not in names or names == ["all"]):
+        return to(names)
+    if words[0] == "from" and len(names) == 1:
+        return fetch(names[0], printing)
+    print(usage(), file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except BrokenPipeError:
+        os._exit(1)

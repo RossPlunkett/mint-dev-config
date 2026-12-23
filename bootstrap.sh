@@ -66,6 +66,7 @@ Installation phases:
   - Dictation (7 and 8 on the number pad): speech to text on the processor, 0.8 GB, in memory only while used
   - The number pad for the Agent Office while Num Lock is on, where an office with voice is installed
   - Network: a cable and Wi-Fi side by side, and ssh to tailnet machines by their short names
+  - clip: the clipboards of your other machines, from any of them
   - Low-battery warnings at 15, 10 and 5%, on a machine with a battery
   - earlyoom: kills the biggest process (Chrome/node first) before memory runs out
   - Homebrew CLI tools (Node deliberately excluded)

@@ -206,6 +206,22 @@ Bootstrap runs `scripts/install-earlyoom.sh`, which installs `earlyoom`, writes 
 - **Cable and Wi-Fi at once.** `scripts/install-network.sh` (bootstrap runs it) lets each side answer only for its own address. Without it Linux lets the Wi-Fi answer for the cable's address, NetworkManager reports a conflict, and the cable carries nothing. It takes effect the next time the cable is plugged in.
 - **`ssh <machine>`** goes over Tailscale when that machine answers there, whatever network either is on (`dotfiles/ssh/tailnet.conf`, copied by `install-config.sh` and included last in `~/.ssh/config`). Otherwise the router's own name for a machine wins and leads to its ordinary SSH. Machines not on the tailnet are reached as before. The keys of your machines come from Tailscale (`tailnet-host-keys`), so a new one is known at once and nobody has to confirm it.
 
+## The clipboards of your other machines
+
+`clip` alone says which machines can be reached and how to use it. For a person and an agent alike:
+
+```bash
+clip to oak              # this machine's clipboard, onto oak's
+clip to oak elm          # onto several; clip to all: every machine that is on
+git diff | clip to oak   # what is piped in
+clip from oak            # oak's clipboard, onto this machine's
+clip from oak --print    # written out here, for a pipe or a file; this machine's stays as it is
+```
+
+- Text and PNG images (a screenshot), up to 20 MB, byte for byte. When the source is empty or something goes wrong, the clipboard that was to change stays as it is, and the exit status is not 0. A machine that is off doesn't keep the others waiting.
+- It reaches your own Linux machines on the tailnet, over ssh. Somebody has to be logged in to the desktop there. That machine needs `xclip` (bootstrap installs it), not `clip` itself.
+- Passwords: `clip` never logs or stores the content, and never puts it in a command line. A clipboard manager is another matter: CopyQ keeps a history on the disk of the machine it runs on, and what `clip` brings there goes into it like anything copied by hand.
+
 ## Low-battery warnings
 
 Bootstrap runs `scripts/install-battery-warn.sh`: a check every minute (`battery-warn.timer`) shows a warning that stays on screen at 15, 10 and 5%, since bspwm has no battery applet. Several batteries count as one. A machine without a battery gets no timer. `--disable` removes it.
