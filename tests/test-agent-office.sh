@@ -213,6 +213,13 @@ touch "$work/on/$unit"
 out="$(AGENT_OFFICE_START_WAIT=1 "$prog" start 2>&1)" || fail "a start beside a loading office failed: $out"
 [[ -e "$work/on/$unit" && "$(starts)" == 0 && "$out" == *'still starting'* ]] || fail "a start beside a loading office says '$out', and there run: $(on)"
 "$prog" stop >/dev/null; touch "$work/args"
+# A login that comes before the computer's start (nobody lingers) starts it itself, as patient with a slow disk.
+stub node 'sleep 2; env >"$WORK/env"; echo "$*" >"$WORK/args"; trap "exit 0" TERM; while :; do sleep 0.1; done'
+rm "$HOME/.local/state/agent-office/stopped" "$work/args"
+AGENT_OFFICE_START_WAIT=1 login >/dev/null 2>&1 || fail 'a login gave up on an office that is still loading'
+[[ -e "$work/on/$unit" ]] || fail "a login stopped an office that was still loading; there run: $(on)"
+stub node 'env >"$WORK/env"; echo "$*" >"$WORK/args"; trap "exit 0" TERM; while :; do sleep 0.1; done'
+"$prog" stop >/dev/null
 pass 'a start that finds the office still loading leaves it be'
 
 # No password yet: it waits, says so, and comes up when there is one, with the number pad of who is logged in.

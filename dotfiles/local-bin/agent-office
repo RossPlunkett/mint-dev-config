@@ -232,6 +232,8 @@ STARTUP_OFF="$HOME/.config/mint-dev-config/office-startup-off"
 # Which start of the computer the office was stopped in: until the next one it stays off.
 STOPPED="$STATE/stopped"
 AT_BOOT=0
+# A start nobody typed (the computer's or a login's) waits for a slow disk as long as the office is loading.
+PATIENT=0
 this_boot() { cat /proc/sys/kernel/random/boot_id; }
 stopped_here() { [[ -f "$STOPPED" && "$(cat "$STOPPED")" == "$(this_boot)" ]]; }
 lingers() { [[ "$(loginctl show-user "$(id -un)" --property=Linger --value 2>/dev/null)" == yes ]]; }
@@ -289,7 +291,7 @@ waits_for_password() { ((${NEEDS_PASSWORD:-0})) && [[ ! -s "$PASSFILE" ]]; }
 
 # The service, at boot. Neither the network nor Tailscale is waited for: the office takes them when they come.
 startup_boot() {
-  AT_BOOT=1
+  AT_BOOT=1 PATIENT=1
   while waits_for_password; do sleep "${AGENT_OFFICE_BOOT_WAIT:-5}"; done
   if stopped_here; then return 0; fi
   cmd_start
@@ -297,6 +299,7 @@ startup_boot() {
 
 # The desktop, at a login. An office that is still starting, or waits for its password, is the service's: after that.
 startup_login() {
+  PATIENT=1
   desktop_env
   while [[ "$(unit_state "$STARTUP")" == active ]]; do sleep 2; done
   if stopped_here || waits_for_password; then return 0; fi
@@ -526,14 +529,14 @@ cmd_start() {
   ) || found=$?
   ((found == 0 || found == 3)) || exit "$found"
   # A computer that has just started has a busy disk; there it is only given up on once it is down for good.
-  if ((AT_BOOT)); then wait=900; fi
+  if ((PATIENT)); then wait=900; fi
   for ((i = 0; i < wait; i++)); do
     if is_up; then
       say "running at http://localhost:$PORT/ (log: $LOG)"
       voices_start
       return 0
     fi
-    if ((AT_BOOT)) && [[ ! "$(unit_state "$UNIT")" =~ ^(active|activating)$ ]]; then break; fi
+    if ((PATIENT)) && [[ ! "$(unit_state "$UNIT")" =~ ^(active|activating)$ ]]; then break; fi
     sleep 1
   done
   # Stopped meanwhile, by somebody.
