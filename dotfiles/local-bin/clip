@@ -183,10 +183,12 @@ def tailnet():
 
 
 def ssh(name, address):
-    # Always over Tailscale, to the very machine in its list: Tailscale vouches for it, so its ssh key may be new here.
+    # Always over Tailscale, to the very machine in its list, with the ssh key that Tailscale vouches for (tailnet-host-keys).
     # Nothing is forwarded: with X11 forwarded, "its" clipboard would be this one.
+    keys = os.path.join(os.path.dirname(os.path.realpath(__file__)), "tailnet-host-keys")
     options = ("BatchMode=yes", "ConnectTimeout=6", "ServerAliveInterval=5", "ServerAliveCountMax=3", "LogLevel=ERROR",
-               f"HostName={address}", f"HostKeyAlias={name}", "ProxyCommand=tailscale nc %h %p", "StrictHostKeyChecking=accept-new",
+               f"HostName={address}", f"HostKeyAlias={name}", "ProxyCommand=tailscale nc %h %p", "StrictHostKeyChecking=yes",
+               f'KnownHostsCommand="{keys}" %H',
                "ControlMaster=no", "ControlPath=none", "ClearAllForwardings=yes", "RemoteCommand=none", "PermitLocalCommand=no")
     return ["ssh", "-T", "-x", "-a", *(part for o in options for part in ("-o", o)), "--", name]
 

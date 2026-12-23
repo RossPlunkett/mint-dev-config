@@ -25,6 +25,11 @@ cat >"$work/bin/ssh" <<'S'
 printf 'ssh %s\n' "$*" >>"$work/arguments"
 name="${@: -2:1}" command="${@: -1}" path="$work/bin:/usr/bin:/bin"
 [[ "${@: -3:1}" == -- && " $* " == *' BatchMode=yes '* && " $* " == *' ConnectTimeout='* ]] || exit 255
+# The machine at that address shows its key; ssh takes it only when Tailscale vouches for it under that name, as ssh does.
+for a; do case "$a" in HostName=*) at="${a#*=}" ;; HostKeyAlias=*) alias="${a#*=}" ;; KnownHostsCommand=*) known="${a#*=}" ;; StrictHostKeyChecking=*) strict="${a#*=}" ;; esac; done
+[[ ! -e "$work/$name/impostor" ]] || at=impostor
+[[ "${strict:-}" == yes && -n "${known:-}" ]] && eval "${known//%H/$alias}" | grep -qxF "$alias ssh-ed25519 KEY-${at:-}" ||
+    { echo 'Host key verification failed.' >&2; exit 255; }
 [[ ! -e "$work/$name/refuses" ]] || { printf 'Permission denied\033]0;x\007 (publickey).\n' >&2; exit 255; }
 [[ ! -e "$work/$name/waits" ]] || sleep 2
 [[ ! -e "$work/$name/bin" ]] || path="$work/$name/bin"
@@ -65,8 +70,9 @@ machine() {
 machine oak :41; machine elm :42; mkdir -p "$work/fir/proc" "$work/boards/:40"
 python3 - >"$work/status" <<'P'
 import json
-peer = lambda n, ip, on=True, user=1, os="linux": {"DNSName": f"{n}.example.ts.net.", "TailscaleIPs": [ip], "Online": on, "UserID": user, "OS": os}
-print(json.dumps({"BackendState": "Running", "Self": peer("desk", "100.64.0.1"), "Peer": {str(i): p for i, p in enumerate([
+peer = lambda n, ip, on=True, user=1, os="linux": {"DNSName": f"{n}.example.ts.net.", "TailscaleIPs": [ip], "Online": on, "UserID": user, "OS": os,
+                                                    "sshHostKeys": [f"ssh-ed25519 KEY-{ip}"]}
+print(json.dumps({"BackendState": "Running", "MagicDNSSuffix": "example.ts.net", "Self": peer("desk", "100.64.0.1"), "Peer": {str(i): p for i, p in enumerate([
     peer("oak", "100.64.0.2"), peer("elm", "100.64.0.3"), peer("fir", "100.64.0.4"), peer("ash", "100.64.0.5", False),
     peer("phone", "100.64.0.6", os="android"), peer("stranger", "100.64.0.7", user=2), peer("-oProxyCommand=x", "100.64.0.8")])}}))
 P
@@ -131,6 +137,7 @@ refused 'fir: nobody is logged in' clip from fir </dev/null
 refused 'fir: nobody is logged in' clip to fir </dev/null
 refused 'ash: it is off' clip from ash </dev/null
 : >"$work/elm/refuses"; refused 'elm: ssh does not get in: Permission denied (publickey).' clip to elm </dev/null; rm "$work/elm/refuses"
+: >"$work/elm/impostor"; refused 'elm: ssh does not get in: Host key verification failed.' clip to elm </dev/null; rm "$work/elm/impostor"
 mkdir "$work/elm/bin"; ln -s /usr/bin/python3 "$work/elm/bin/python3"
 refused 'elm: xclip is missing' clip to elm </dev/null; mv "$work/elm/bin" "$work/elm/no-bin"
 holds :41; holds :42
