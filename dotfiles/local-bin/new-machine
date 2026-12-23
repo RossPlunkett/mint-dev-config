@@ -343,6 +343,9 @@ def own_address(url, pages=PAGES):
         return page in pages and url.startswith(PAGES[page]) and re.fullmatch(pattern, url[len(PAGES[page]):])
     if rest("tailscale", r"[A-Za-z0-9]{1,64}"):
         return url
+    # Claude Code 2.1.357 prints this short form: what it asks for lies at Claude under that one name.
+    if "claude" in pages and re.fullmatch(r"https://claude\.ai/oauth/authorize\?z-[A-Za-z0-9_-]{43}", url):
+        return url
     if rest("claude", r"[!-~]{1,2000}"):
         query = dict(urllib.parse.parse_qsl(url.partition("?")[2]))
         once = {k: query.get(k, "") for k in ("code_challenge", "state")}
