@@ -1,6 +1,6 @@
 ---
 name: charc
-description: Charcuterie: make a big spread of very different options for the user to pick from, cut and riff on over rounds. Only when the user types /charc.
+description: Charcuterie, a big spread of very different options for the user to pick from, cut and riff on over rounds. Only when the user types /charc.
 disable-model-invocation: true
 ---
 

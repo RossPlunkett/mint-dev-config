@@ -1,6 +1,6 @@
 ---
 name: pick-up
-description: Pick up the newest punt waiting in this repository's temporary-handoffs/ - fetch it, say in one sentence what it is, and go on with that work. Use only when that is the whole request: "pick up", "pick it up" or "pick up the punt" (or /pick-up), never on your own, and never for "pick up" inside another request. Not for documents of the `handoff` skill.
+description: "Pick up the newest punt waiting in this repository's temporary-handoffs/ - fetch it, say in one sentence what it is, and go on with that work. Use only when that is the whole request: \"pick up\", \"pick it up\" or \"pick up the punt\" (or /pick-up), never on your own, and never for \"pick up\" inside another request. Not for documents of the `handoff` skill."
 ---
 
 # Pick up
