@@ -271,6 +271,45 @@ if AGENT_OFFICE_REPO="$work/origin" "$prog" update --anyway >/dev/null 2>&1; the
 login >/dev/null
 [[ "$(on)" == "$unit "* ]] || fail "after a failed update and a login there run: $(on)"
 "$prog" stop >/dev/null; stub npm ''
+
+# The office's skills reach the person's own sessions: linked, passed on to Claude Code, gone with the office. What is the
+# person's stays, folder or link.
+skill() { mkdir -p "$1/$2"; printf -- '---\nname: %s\n---\n%s\n' "$2" "$3" >"$1/$2/SKILL.md"; }
+shared="$HOME/.agents/skills" claude="$HOME/.claude/skills" theirs="$install/pi-comms/skills"
+[[ -z "$(ls "$shared")" ]] || fail 'skills were linked before the office had any'
+printf '%s\n' pi-comms deploy >>"$install/.git/info/exclude"
+mkdir -p "$install/deploy"; echo 'install_worker_tools() { :; }' >"$install/deploy/worker-tools.sh"
+for name in talk-to-me interview-me zoom-in fry-me; do skill "$theirs" "$name" office; done
+skill "$shared" zoom-in mine
+mkdir -p "$claude"; ln -s "$HOME/agent-office-old/pi-comms/skills/talk-to-me" "$shared/talk-to-me"
+update; update
+for name in talk-to-me interview-me; do
+    [[ "$(readlink "$shared/$name")" == "$theirs/$name" && "$(readlink "$claude/$name")" == "$shared/$name" ]] || fail "after an update $name is not linked"
+done
+[[ ! -L "$shared/zoom-in" && "$(tail -n 1 "$shared/zoom-in/SKILL.md")" == mine ]] || fail "a skill of the person's was replaced"
+[[ ! -e "$shared/fry-me" ]] || fail 'a skill for the office alone was linked'
+rm "$shared/interview-me"; ln -s "$HOME/dev/interview-me" "$shared/interview-me"
+update
+[[ "$(readlink "$shared/interview-me")" == "$HOME/dev/interview-me" ]] || fail "a link of the person's was replaced"
+rm -f "$shared/interview-me" "$claude/interview-me"
+AGENT_OFFICE_REPO="$work/origin" "$prog" install >/dev/null 2>&1 || fail 'install failed'
+[[ "$(readlink "$shared/interview-me")" == "$theirs/interview-me" && -e "$claude/interview-me/SKILL.md" ]] || fail 'install does not link the skills'
+# An install by another name knows its own links again at the next update.
+ln -s "$install" "$HOME/office"
+for _ in 1 2; do out=$(AGENT_OFFICE_INSTALL_DIR="$HOME/office" AGENT_OFFICE_REPO="$work/origin" "$prog" update --anyway 2>&1) || fail "update of $HOME/office failed: $out"; done
+[[ "$out" != *'talk-to-me of your own'* && "$(readlink "$shared/talk-to-me")" == "$HOME/office/pi-comms/skills/talk-to-me" ]] || fail "an install by another name took its own link for the person's: $out"
+for name in talk-to-me interview-me; do rm "$shared/$name"; done
+update; rm "$HOME/office"
+mv "$theirs" "$work/theirs"
+"$ROOT/dotfiles/local-bin/sync-skills" >/dev/null
+[[ ! -L "$shared/talk-to-me" && ! -L "$claude/talk-to-me" && ! -L "$shared/interview-me" && -e "$claude/zoom-in/SKILL.md" ]] || fail 'the skills of an office that is gone are still there'
+pass "the office's skills come with install and update, and never in place of the person's"
+
+# Words can be said from any folder: the office is found, whatever is around the caller.
+printf '%s\n' '#!/usr/bin/env bash' 'printf "%s|" "$PWD" "$AGENT_OFFICE_HOME" "$@"' >"$work/bin/node"
+mkdir -p "$work/elsewhere"
+[[ "$(cd "$work/elsewhere" && "$prog" voice say --level firm $'One.\n\nTwo.')" == "$install|$data|bin/agent-office.js|voice|say|--level|firm|"$'One.\n\nTwo.|' ]] || fail "voice say does not reach the office from another folder: $(cd "$work/elsewhere" && "$prog" voice say hi)"
+pass 'voice say works from a folder that has no office'
 rm -r "$install/.git"
 pass 'a failed update is no stop of the person'"'"'s'
 
