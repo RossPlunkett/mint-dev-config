@@ -120,6 +120,7 @@ install_editor_and_skills
 "$ROOT/scripts/install-always-on.sh"
 # Without it the rest of the machine is as good; it says itself what it misses.
 "$ROOT/scripts/install-voice.sh" || printf 'Dictation is not installed yet. Once that is put right: %s/scripts/install-voice.sh\n' "$ROOT"
+"$ROOT/scripts/install-robot-voices.sh" || printf 'The robot voices are not installed. Later: %s/scripts/install-robot-voices.sh\n' "$ROOT"
 "$ROOT/scripts/install-voice-keys.sh"
 "$ROOT/scripts/install-one-desk.sh"
 ((SKIP_ANDROID_STUDIO)) || install_android_studio

@@ -169,6 +169,8 @@ A third login session, **bspwm**, sits beside Cinnamon and i3 without touching e
 
 ## Talking to the machine
 
+The office's robot voices (`./scripts/install-robot-voices.sh`; bootstrap runs it): eSpeak NG, unpacked from Ubuntu's packages without sudo, and SAM from npm, for when the good voices are away or not wanted. SAM's rights are unclear, so it is only installed and never copied into a repository.
+
 Dictation, like Wispr Flow (`./scripts/install-voice.sh`; bootstrap runs it): run `voice-type`, talk, and run it again. What you said, without the ums, is typed wherever the cursor is. `voice-type cancel` drops it. A recording that could not be written down is kept in `~/.local/state/voice-type`; `voice-type again` types the newest. It also tells the sound system never to remember a mute for the office's voice (`dotfiles/wireplumber`): one muted line would silence every later one.
 
 **Hold 7 on the number pad, talk, and let go** does the same in whatever window is in front, such as a terminal with Claude Code, with or without the office (`voice-key`, Num Lock on, X11). 7 does not press Enter; **8** does the same and then presses it. Tap one twice and nothing has to be held; to end that, tap 7 twice (typed), 7 three times quickly or a second time held for half a second (typed and sent), or 8 twice (sent). One tap alone changes nothing. Two notes go up when it starts and down when it ends. While you talk, whoever speaks to you is silent, and goes on three quarters of a second after; a short tap ends it for good. The rest of the number pad is the office's.
