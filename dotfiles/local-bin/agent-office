@@ -10,7 +10,8 @@
 #   agent-office update           fast-forward the install to origin's branch (dev), rebuild, restart it if it was running;
 #                                 its agents keep working in their terminals meanwhile.
 #                                 A version that links over Tailscale only is refused while Tailscale isn't up here or an
-#                                 office isn't on it; --anyway takes it nevertheless
+#                                 office isn't on it; --anyway takes it nevertheless. Refused too while the heavy lock is
+#                                 held or an agent here has a command running, which it would cut off; --now updates all the same
 #   agent-office start | run      start the office in the background on this machine's port
 #   agent-office stop | exit | quit   stop the office and its agents (saved work is kept), until the computer starts again
 #   agent-office restart          stop, then start
@@ -467,14 +468,27 @@ cmd_update() {
   # Over ssh no terminal has put npm on the PATH.
   use_node
   need_machine
-  [[ -z "${1:-}" || "$1" == --anyway ]] || die "update takes only --anyway"
+  local arg anyway="" now=""
+  for arg in "$@"; do
+    case "$arg" in
+      --anyway) anyway="$arg" ;;
+      --now) now="$arg" ;;
+      *) die "update takes only --anyway and --now" ;;
+    esac
+  done
   [[ -d "$INSTALL/.git" ]] || die "not installed: run agent-office install"
   [[ -z "$(git -C "$INSTALL" status --porcelain)" ]] || die "$INSTALL has local changes; update refuses to touch them"
+  # What the update would cut off. Only 3 is a no: an office that is down or too old to say holds nothing up.
+  if [[ -f "$INSTALL/bin/office-busy.js" ]]; then
+    local busy=0
+    AGENT_OFFICE_HOME="$OFFICE_HOME" node "$INSTALL/bin/office-busy.js" $now || busy=$?
+    ((busy != 3)) || die "nothing was changed, because this is still running (see above). To update all the same: agent-office update --now"
+  fi
   local was_running=0
   if running; then was_running=1; fi
   say "==> Fetching $BRANCH"
   git -C "$INSTALL" fetch origin "$BRANCH"
-  may_link "${1:-}"
+  may_link "$anyway"
   # Stopped before any file of the clone changes: the running office loads its code and modules from it.
   # That stop is the update's, not the person's: one that fails leaves the office to the next login or start.
   if ((was_running)); then
@@ -1043,7 +1057,7 @@ Usage: agent-office <command>
 
   setup                 an office on a new computer: name, sign-ins, password, and the rest by itself
   install               clone the office, build it, install the worker tools (asks for sudo)
-  update [--anyway]     fast-forward to the branch, rebuild, restart if it was running; its agents keep working
+  update [--anyway] [--now]  fast-forward to the branch, rebuild, restart if it was running; its agents keep working
   start | run           start the office in the background
   stop | exit | quit    stop the office and its agents (saved work is kept), until the computer starts again
   restart               stop, then start
@@ -1062,7 +1076,7 @@ if (($# == 0)) && [[ -z "${PORT:-}" ]]; then need_machine; fi
 case "${1:-}" in
   setup) shift; cmd_setup "$@" ;;
   install) cmd_install ;;
-  update) shift; cmd_update "${1:-}" ;;
+  update) shift; cmd_update "$@" ;;
   tailscale) cmd_tailscale ;;
   start | run) cmd_start ;;
   stop | exit | quit) cmd_stop ;;

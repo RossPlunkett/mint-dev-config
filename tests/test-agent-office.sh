@@ -308,6 +308,22 @@ update
 stub npm ''
 pass 'an update that fails leaves the office to the next login, and a stop while it builds stays a stop'
 
+# What the update would cut off holds it up (the office's own bin/office-busy.js says it, with 3), but for --now.
+origin() { git -C "$work/origin" -c user.name=t -c user.email=t@t "$@"; }
+mkdir -p "$work/origin/bin"; echo busy >"$work/origin/bin/office-busy.js"; origin add bin; origin commit -q -m busy; update
+cp "$work/bin/node" "$work/node-before"
+stub node '[[ "$1" != */office-busy.js ]] || { echo "Kirk is running a build"; [[ "$*" == *--now ]] && exit 0; exit 3; }
+trap "exit 0" TERM; while :; do sleep 0.1; done'
+"$prog" start >/dev/null; : >"$work/calls"
+if out=$(AGENT_OFFICE_REPO="$work/origin" "$prog" update --anyway 2>&1); then fail 'an update went over a running build'; fi
+[[ "$out" == *'Kirk is running a build'*'nothing was changed'*'update --now'* && "$(on)" == "$unit "* ]] && ! grep -q ' stop ' "$work/calls" || fail "a held up update: $out"
+out=$(AGENT_OFFICE_REPO="$work/origin" "$prog" update --now --anyway 2>&1) || fail "update --now failed: $out"
+[[ "$out" == *'updated to'* ]] && grep -q "stop $unit" "$work/calls" || fail "update --now did not update: $out"
+"$prog" stop >/dev/null
+origin rm -q bin/office-busy.js; origin commit -q -m free; AGENT_OFFICE_REPO="$work/origin" "$prog" update --now --anyway >/dev/null 2>&1 || fail 'update failed'
+cp "$work/node-before" "$work/bin/node"
+pass 'an update waits for what still runs, and --now goes over it'
+
 # The office's skills reach the person's own sessions: linked, passed on to Claude Code, gone with the office. What is the
 # person's stays, folder or link.
 skill() { mkdir -p "$1/$2"; printf -- '---\nname: %s\n---\n%s\n' "$2" "$3" >"$1/$2/SKILL.md"; }
