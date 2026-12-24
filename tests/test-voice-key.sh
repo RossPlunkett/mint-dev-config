@@ -23,23 +23,23 @@ lock="$(xmodmap -pke | awk '/ Num_Lock( |$)/{print $2; exit}')"
 hold() { xdotool keydown "${2:-$code}" sleep "$1" keyup "${2:-$code}"; sleep 0.3; }
 hold 0.5; [[ ! -s "$work/calls" ]] || fail 'took the key with Num Lock off'
 xdotool key "$lock"; sleep 0.2
-hold 0.9; [[ "$(xargs <"$work/calls")" == 'start stop' ]] || fail "holding 7 did: $(xargs <"$work/calls")"
-: >"$work/calls"; hold 0.5 "$eight"; [[ "$(xargs <"$work/calls")" == 'start send' ]] || fail "holding 8 did: $(xargs <"$work/calls")"
+hold 0.9; [[ "$(xargs <"$work/calls")" == 'start meant stop' ]] || fail "holding 7 did: $(xargs <"$work/calls")"
+: >"$work/calls"; hold 0.5 "$eight"; [[ "$(xargs <"$work/calls")" == 'start meant send' ]] || fail "holding 8 did: $(xargs <"$work/calls")"
 : >"$work/calls"; hold 0.05; [[ "$(xargs <"$work/calls")" == 'start cancel' ]] || fail "a slip did: $(xargs <"$work/calls")"
-: >"$work/calls"; xdotool key Caps_Lock; hold 0.5; [[ "$(xargs <"$work/calls")" == 'start stop' ]] || fail 'Caps Lock got in the way'
+: >"$work/calls"; xdotool key Caps_Lock; hold 0.5; [[ "$(xargs <"$work/calls")" == 'start meant stop' ]] || fail 'Caps Lock got in the way'
 ! XDG_RUNTIME_DIR="$work" "$work/bin/voice-key" 2>/dev/null || fail 'a second one ran beside the first'
 # Two taps record with nothing held; then what each order of taps does.
 did() { [[ "$(xargs <"$work/calls")" == "$1" ]] || fail "$2 did: $(xargs <"$work/calls")"; }
-free() { : >"$work/calls"; xdotool key "$code" sleep 0.1 key "$code"; sleep 0.6; did 'start free' 'two taps'; }
-free; xdotool key "$code"; sleep 0.8; did 'start free' 'one tap while it records'
-xdotool keydown "$eight" sleep 0.8 keyup "$eight"; sleep 0.8; did 'start free' 'one long press while it records'
-xdotool key "$code" sleep 0.1 key "$code"; sleep 0.8; did 'start free stop' '7 twice'
-free; xdotool key "$eight" sleep 0.1 key "$eight"; sleep 0.8; did 'start free send' '8 twice'
-free; xdotool key "$code" sleep 0.08 key "$code" sleep 0.08 key "$code"; sleep 0.8; did 'start free send' '7 three times'
-free; xdotool key "$code" sleep 0.1 keydown "$code" sleep 0.8; did 'start free send' '7 twice, the second held'; xdotool keyup "$code"; sleep 0.5; did 'start free send' 'letting go after it'
-free; xdotool key "$code" sleep 0.7 key "$code"; sleep 0.8; did 'start free' 'two slow taps'; xdotool key "$code" sleep 0.1 key "$eight"; sleep 0.8; did 'start free' 'a tap on each key'
-xdotool key "$eight" sleep 0.1 key "$eight" sleep 0.08 key "$eight"; sleep 0.8; did 'start free send' '8 three times'
-: >"$work/calls"; hold 0.5; did 'start stop' 'holding 7 afterwards'
+free() { : >"$work/calls"; xdotool key "$code" sleep 0.1 key "$code"; sleep 0.6; did 'start meant free' 'two taps'; }
+free; xdotool key "$code"; sleep 0.8; did 'start meant free' 'one tap while it records'
+xdotool keydown "$eight" sleep 0.8 keyup "$eight"; sleep 0.8; did 'start meant free' 'one long press while it records'
+xdotool key "$code" sleep 0.1 key "$code"; sleep 0.8; did 'start meant free stop' '7 twice'
+free; xdotool key "$eight" sleep 0.1 key "$eight"; sleep 0.8; did 'start meant free send' '8 twice'
+free; xdotool key "$code" sleep 0.08 key "$code" sleep 0.08 key "$code"; sleep 0.8; did 'start meant free send' '7 three times'
+free; xdotool key "$code" sleep 0.1 keydown "$code" sleep 0.8; did 'start meant free send' '7 twice, the second held'; xdotool keyup "$code"; sleep 0.5; did 'start meant free send' 'letting go after it'
+free; xdotool key "$code" sleep 0.7 key "$code"; sleep 0.8; did 'start meant free' 'two slow taps'; xdotool key "$code" sleep 0.1 key "$eight"; sleep 0.8; did 'start meant free' 'a tap on each key'
+xdotool key "$eight" sleep 0.1 key "$eight" sleep 0.08 key "$eight"; sleep 0.8; did 'start meant free send' '8 three times'
+: >"$work/calls"; hold 0.5; did 'start meant stop' 'holding 7 afterwards'
 xdotool key "$lock"; sleep 2.6; locked() { xset q | grep -o 'Num Lock: *[a-z]*' | grep -o '[a-z]*$'; }
 [[ "$(locked)" == off ]] || fail 'put Num Lock on where nobody asked to keep it'
 HOME="$work" XDG_RUNTIME_DIR="$work" "$ROOT/dotfiles/local-bin/num-lock" keep >/dev/null; sleep 2.6

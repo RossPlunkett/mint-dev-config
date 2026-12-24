@@ -25,13 +25,19 @@ say() { notify-send -a voice-type -t "${2:-1500}" -h string:x-canonical-private-
 # doesn't know it, and the recording has begun by then.
 tell() { (curl -fsS --max-time 5 -X POST -H 'x-voice: 1' -H 'x-for: voice-type' -H 'content-length: 0' "$listen/$1" >/dev/null 2>&1 &) || true; }
 
+# All your computers are quiet while you talk (one-desk), for as long as the recorder runs. Never waited for, and nothing
+# is said where there is none.
+quiet() { (one-desk talking voice-type --while "$(cat "$pid")" >/dev/null 2>&1 &) || true; }
+desk() { one-desk "$@" >/dev/null 2>&1 || true; }
+
 recording() { [[ -s "$pid" ]] && [[ "$(ps -o comm= -p "$(cat "$pid")" 2>/dev/null)" == pw-record ]]; }
 finish() {
     local p; p="$(cat "$pid")"
     kill -TERM "$p" 2>/dev/null || true
     for _ in {1..40}; do kill -0 "$p" 2>/dev/null || break; sleep 0.05; done
     rm -f "$pid"
-    if [[ -e "$free" ]]; then rm -f "$free"; sound off; fi
+    # The note would be muted with the rest: we are done, and it gets the speakers whoever else still talks.
+    if [[ -e "$free" ]]; then rm -f "$free"; desk done voice-type; desk let-through; sound off; fi
 }
 
 # Reads a transcript on stdin, prints it tidied. Anything odd from the model and you get your own words.
@@ -74,13 +80,15 @@ stop() {
 }
 
 case "${1:-toggle}" in
-    toggle) if recording; then stop; else start '🎤 Talk. Same key when done.'; fi ;;
+    toggle) if recording; then stop; else start '🎤 Talk. Same key when done.'; quiet; fi ;;
     start) if ! recording; then start '🎤 Talk. Let go when done.'; fi ;;
-    free) if recording; then : >"$free"; sound on; say '🎤 Listening. Tap 7 twice when done; three times, or 8 twice, to send it.' 600000; fi ;;
+    # A held key that is no tap (voice-key says so): `start` alone quiets nothing, so that a tap doesn't stutter your music.
+    meant) if recording; then quiet; fi ;;
+    free) if recording; then : >"$free"; desk let-through; sound on; say '🎤 Listening. Tap 7 twice when done; three times, or 8 twice, to send it.' 600000; fi ;;
     stop | send) if recording; then stop "$1"; fi ;;
     # A short tap: nothing was said. Whoever speaks to you just then stops for good (they look at this file).
     cancel) : >"$dir/tapped"; if recording; then finish; rm -f "$wav"; tell done; say 'Dropped'; fi ;;
     unload) curl -fsS --max-time 60 -X POST -H 'x-voice: 1' -H 'content-length: 0' "$listen/free" >/dev/null || { printf 'voice-type: the listening service does not run, or is from before Parakeet\n' >&2; exit 1; } ;;
     tidy) tidy ;;
-    *) printf 'Usage: voice-type [toggle|start|free|stop|send|cancel|unload|tidy]\n' >&2; exit 2 ;;
+    *) printf 'Usage: voice-type [toggle|start|meant|free|stop|send|cancel|unload|tidy]\n' >&2; exit 2 ;;
 esac

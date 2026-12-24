@@ -24,6 +24,8 @@ SLIP = 300
 TWICE = 0.3
 # The taps that end a recording without a key held come within this (s) of the first; a second one held longer sends.
 TAPS = 0.5
+# A key still down this long (s) is no tap: the recording is meant, and voice-type has your computers go quiet.
+MEANT = 0.2
 # A recording nobody ends is written down after this long (s), and not sent.
 LONGEST = 600
 # `num-lock keep`: a keyboard plugged in may put Num Lock off, and then no key of the number pad talks. Looked at every
@@ -152,6 +154,10 @@ class Keys:
                     until = longest
                 continue
             if got is None:
+                if down is not None:
+                    self.say('meant')
+                    until = None
+                    continue
                 self.say('cancel')  # No second tap came.
                 tapped, until = None, None
                 continue
@@ -165,10 +171,10 @@ class Keys:
                 second = tapped == code
                 if tapped is not None and not second:
                     self.say('cancel')
-                if not second:
-                    self.say('start')
-                down, tapped, until = (code, at), None, None
+                self.say('meant' if second else 'start')
+                down, tapped, until = (code, at), None, None if second else time.monotonic() + MEANT
             elif not pressed and down is not None and code == down[0]:
+                until = None
                 if at - down[1] > SLIP:
                     self.say(self.have[1].get(code, 'stop'))
                 elif second:
