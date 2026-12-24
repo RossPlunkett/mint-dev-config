@@ -6,6 +6,8 @@
 # Speech becomes text on this machine (voice/listen-server.py), whose model loads while you talk and leaves the memory
 # again after five quiet minutes; `voice-type unload` has it leave now. Only that text goes to
 # Haiku to be tidied; VOICE_TYPE_RAW=1 skips that and nothing leaves the machine.
+# A recording is deleted only once its words are typed. One that could not be written down is kept in
+# ~/.local/state/voice-type, and `voice-type again` types the newest of them.
 # For programs that speak to you, in $XDG_RUNTIME_DIR/voice-type: while `pid` names a running pw-record, you talk, and they
 # are silent; three quarters of a second after it they go on, or after a second and a half begin; when `tapped` gets newer, you tapped the key shortly, and what they were
 # saying ends for good.
@@ -15,6 +17,7 @@ dir="${XDG_RUNTIME_DIR:-/tmp}/voice-type"
 listen="${VOICE_LISTEN_URL:-http://127.0.0.1:8182}"
 mkdir -p "$dir"
 chmod 700 "$dir"
+kept="${XDG_STATE_HOME:-$HOME/.local/state}/voice-type"
 wav="$dir/said.wav" pid="$dir/pid" free="$dir/free"
 sounds="$(dirname "$(readlink -f "$0")")/../sounds"
 # Two notes, up when it listens without a key held and down when it no longer does.
@@ -54,7 +57,7 @@ tidy() {
 }
 
 start() {
-    curl -fsS --max-time 2 "$listen/health" >/dev/null || { say 'The listening service is not running: systemctl --user start voice-listen' 5000; exit 1; }
+    # It records also while the listening service is away, as in an office update: `write` waits for it.
     rm -f "$wav"
     pw-record --rate 16000 --channels 1 --format s16 "$wav" >/dev/null 2>&1 &
     printf '%s' "$!" >"$pid"
@@ -62,21 +65,41 @@ start() {
     say "$1" 60000
 }
 stop() {
-    local text mine
+    local mine
     finish
     say 'Writing it down…'
     # Its own file from here on: the next recording may begin before this one is written down.
     mine="$(mktemp "$dir/said.XXXXXX")"
     mv -f "$wav" "$mine"
-    heard() { curl -fsS --max-time 600 -H 'content-type: audio/wav' -H 'x-for: voice-type' --data-binary @"$mine" "$listen/transcribe" | python3 -Ic 'import json,sys; print(json.load(sys.stdin)["text"], end="")'; }
-    # Once more after a moment, as a service that restarts or a model that was killed for memory comes back.
-    text="$(heard)" || { say 'Writing it down, once more…'; sleep 3; text="$(heard)"; } || { rm -f "$mine"; say 'Could not turn that into text' 4000; exit 1; }
-    rm -f "$mine"
-    [[ -n "$text" ]] || { say 'Heard nothing'; exit 0; }
+    write "$mine" "${1:-}"
+}
+heard() { curl -fsS --max-time 600 -H 'content-type: audio/wav' -H 'x-for: voice-type' --data-binary @"$1" "$listen/transcribe" | python3 -Ic 'import json,sys; print(json.load(sys.stdin)["text"], end="")'; }
+back() {
+    local i
+    for ((i = 0; i < ${VOICE_TYPE_WAIT:-60}; i++)); do sleep 1; curl -fsS --max-time 2 "$listen/health" >/dev/null 2>&1 && return; done
+}
+# Types what was said in the recording $1, then deletes it; `send` as $2 presses Enter too.
+write() {
+    local mine="$1" text
+    # Once more when the service is back: one that restarts, or a model that was killed for memory.
+    text="$(heard "$mine")" || { say 'Writing it down, once more…' 60000; back; text="$(heard "$mine")"; } || {
+        mkdir -p "$kept"; chmod 700 "$kept"
+        [[ "$mine" == "$kept"/* ]] || mv "$mine" "$kept/$(date +%F-%H%M%S).wav"
+        say 'Not written down, but kept. Later: voice-type again' 10000; exit 1
+    }
+    [[ -n "$text" ]] || { rm -f "$mine"; say 'Heard nothing'; exit 0; }
     # On one line: a line break would be typed as Enter, and send it.
     printf '%s' "$text" | tidy | tr -s '\n\t ' ' ' | xdotool type --clearmodifiers --delay 4 --file -
+    rm -f "$mine"
     # A moment, so that a terminal takes it for a key and not for the end of pasted text.
-    if [[ "${1:-}" == send ]]; then sleep 0.15; xdotool key --clearmodifiers Return; fi
+    if [[ "${2:-}" == send ]]; then sleep 0.15; xdotool key --clearmodifiers Return; fi
+}
+again() {
+    local last
+    last="$(ls -t "$kept"/*.wav 2>/dev/null | head -1)" || true
+    [[ -n "$last" ]] || { say 'No recording is waiting'; return; }
+    say 'Writing it down…'
+    write "$last"
 }
 
 case "${1:-toggle}" in
@@ -90,5 +113,6 @@ case "${1:-toggle}" in
     cancel) : >"$dir/tapped"; if recording; then finish; rm -f "$wav"; tell done; say 'Dropped'; fi ;;
     unload) curl -fsS --max-time 60 -X POST -H 'x-voice: 1' -H 'content-length: 0' "$listen/free" >/dev/null || { printf 'voice-type: the listening service does not run, or is from before Parakeet\n' >&2; exit 1; } ;;
     tidy) tidy ;;
-    *) printf 'Usage: voice-type [toggle|start|meant|free|stop|send|cancel|unload|tidy]\n' >&2; exit 2 ;;
+    again) again ;;
+    *) printf 'Usage: voice-type [toggle|start|meant|free|stop|send|cancel|again|unload|tidy]\n' >&2; exit 2 ;;
 esac

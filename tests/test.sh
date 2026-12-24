@@ -286,7 +286,7 @@ voice_type() { HOME="$talk/home" XDG_RUNTIME_DIR="$talk/run" PATH="$talk/bin:$PA
 TIDIED='Please run the tests.' voice_type; sleep 0.3
 TIDIED='Please run the tests.' voice_type
 [[ "$(cat "$talk/typed")" == 'Please run the tests.' ]] || fail 'dictation not tidied and typed'
-[[ "$(xargs <"$talk/asked")" == 'health wake transcribe' ]] || fail "the model is not woken as you begin: $(xargs <"$talk/asked")"
+[[ "$(xargs <"$talk/asked")" == 'wake transcribe' ]] || fail "the model is not woken as you begin: $(xargs <"$talk/asked")"
 [[ ! -e "$talk/run/voice-type/said.wav" ]] || fail 'recording kept'
 for bad in '' 'Sure! I ran all of the tests for you and every one of them passed without any trouble at all.'; do
     [[ "$(TIDIED="$bad" voice_type tidy <<<'um please run the tests')" == 'um please run the tests' ]] || fail 'a bad tidy replaced your words'
@@ -311,8 +311,14 @@ cp "$talk/bin/curl" "$talk/curl"
 printf '#!/usr/bin/env bash\nif [[ "$*" == */transcribe* && ! -e "%s/failed" ]]; then : >"%s/failed"; exit 22; fi\nexec "%s/curl" "$@"\n' "$talk" "$talk" "$talk" >"$talk/bin/curl"
 TIDIED='Please run the tests.' voice_type start; sleep 0.3; TIDIED='Please run the tests.' voice_type stop || true
 [[ -e "$talk/failed" && "$(cat "$talk/typed" 2>/dev/null)" == 'Please run the tests.' ]] || fail 'a transcriber that failed once lost the words'
+# One that stays away leaves the recording where `again` finds it; it goes once its words are typed.
+rm "$talk/typed"; printf '#!/bin/sh\nexit 7\n' >"$talk/bin/curl"
+VOICE_TYPE_WAIT=1 voice_type start; sleep 0.3; VOICE_TYPE_WAIT=1 voice_type stop && fail 'words that were not written down count as typed'
+[[ ! -e "$talk/typed" && -s "$(ls "$talk"/home/.local/state/voice-type/*.wav)" ]] || fail 'a recording that could not be written down is lost'
 cp "$talk/curl" "$talk/bin/curl"
-pass 'dictation types tidied words, keeps no recording, and can be dropped'
+TIDIED='Please run the tests.' voice_type again
+[[ "$(cat "$talk/typed")" == 'Please run the tests.' && -z "$(ls "$talk/home/.local/state/voice-type")" ]] || fail 'a kept recording is not typed later'
+pass 'dictation types tidied words, loses no recording, and can be dropped'
 
 # Project clones start on dev where the repository has one, else on its default branch.
 clones="$work/clones"
