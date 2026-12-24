@@ -497,7 +497,8 @@ cmd_update() {
   # The number pad's program, if it runs, goes on with the new version.
   systemctl --user try-restart agent-office-voice-keys.service 2>/dev/null || true
   say "updated to $(git -C "$INSTALL" log -1 --format='%h %s')"
-  if ((was_running)); then cmd_start; else say "the office was not running; start it with agent-office start"; fi
+  if ((was_running)); then cmd_start; trap - EXIT; else say "the office was not running; start it with agent-office start"; fi
+  # From here on a stop is somebody's own again, also while this waits for a password.
   # Last, because they may ask for the computer's password: terminals no office comes back for end after half an hour.
   startup_default
   install_tools || say "worker tools not complete (they need sudo): run agent-office install in a terminal"

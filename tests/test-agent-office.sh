@@ -338,6 +338,14 @@ mv "$theirs" "$work/theirs"
 [[ ! -L "$shared/talk-to-me" && ! -L "$claude/talk-to-me" && ! -L "$shared/interview-me" && -e "$claude/zoom-in/SKILL.md" ]] || fail 'the skills of an office that is gone are still there'
 pass "the office's skills come with install and update, and never in place of the person's"
 
+# The worker tools may wait long for the computer's password: who stops the office meanwhile has stopped it.
+"$prog" start >/dev/null
+echo 'install_worker_tools() { "$WORK/bin/office" stop; }' >"$install/deploy/worker-tools.sh"
+update
+[[ -z "$(on)" && "$("$prog" status)" == *'you stopped it'* ]] || fail "a stop while the update installs the tools is forgotten: $("$prog" status)"
+echo 'install_worker_tools() { :; }' >"$install/deploy/worker-tools.sh"
+pass 'a stop near the end of an update stays a stop'
+
 # Words can be said from any folder: the office is found, whatever is around the caller.
 printf '%s\n' '#!/usr/bin/env bash' 'printf "%s|" "$PWD" "$AGENT_OFFICE_HOME" "$@"' >"$work/bin/node"
 mkdir -p "$work/elsewhere"
