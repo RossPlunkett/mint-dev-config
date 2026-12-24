@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A Claude Code session compacts itself, the person types nothing. Run by the session that writes its handoff:
-#   setsid scripts/compact-self <handoff file> >>~/.local/state/smart-compact.log 2>&1 </dev/null &
+#   setsid scripts/compact-self <handoff file> >>~/.local/state/smart-compact/log 2>&1 </dev/null &
 # and then it ends its turn. This script waits for the end of the turn, types /compact into the session's own
 # terminal, waits until that is through, and types that it shall read the handoff and go on.
 # Works in kitty with remote control on a socket (mint-dev-config sets that up) and in tmux. In any other

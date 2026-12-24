@@ -38,6 +38,6 @@ You are told to read the handoff. Read it whole, load the skills it names again 
 
 ## When to say so
 
-Past about 150,000 tokens, compact at the next good moment without asking, also when a person talks with you: something is finished, or nothing is going on between you. Never in the middle of something with them, such as a question they haven't answered or a thing they are waiting to see. No reminders: say it in one sentence and do it. Not again before you have grown by about 40,000. (Ross, 23 December 2026: "You can just go ahead and compact yourself, unless we're actively in the middle of something.")
+Past about 150,000 tokens, compact at the next good moment without asking, also when a person talks with you: something is finished, or nothing is going on between you. Never in the middle of something with them, such as a question they haven't answered or a thing they are waiting to see. No reminders: say it in one sentence and do it. Not again before you have grown by about 40,000. An orchestrator nobody talks with does it at about 160,000, as its own instructions say. (Ross, 23 December 2026: "You can just go ahead and compact yourself, unless we're actively in the middle of something.")
 
 The size is the last `usage` in this session's file in `~/.claude/projects/`: `input_tokens` + `cache_read_input_tokens` + `cache_creation_input_tokens`.
