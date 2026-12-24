@@ -121,6 +121,13 @@ else
     printf 'skip    xdg-mime is not installed\n'
 fi
 
+# git 2.53 cuts a push of more than 1 MB into pieces and starts it without the sign-in: GitHub refuses it (HTTP 401),
+# for good. This way it goes in one piece, up to 500 MB. A value of your own stays.
+if command -v git >/dev/null 2>&1; then
+    git config --global http.postBuffer >/dev/null || git config --global http.postBuffer 524288000
+    printf 'set     git sends a push in one piece\n'
+fi
+
 if ((APPLY_DCONF)); then
     if command -v dconf >/dev/null 2>&1; then
         dconf load /org/gnome/terminal/legacy/ <"$ROOT/desktop/gnome-terminal.dconf"

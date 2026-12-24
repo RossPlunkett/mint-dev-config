@@ -21,6 +21,7 @@ ln -s "$ROOT/dotfiles/t3/keybindings.json" "$home/.t3/userdata/keybindings.json"
 ln -s "$ROOT/dotfiles/i3/monitor-layout.sh" "$home/.config/i3/monitor-layout.sh"
 mkdir -p "$home/.ssh" && printf 'Host mine\n    User me\n' >"$home/.ssh/config"
 HOME="$home" "$ROOT/install-config.sh" --no-dconf >/dev/null
+[[ "$(git config --file "$home/.gitconfig" http.postBuffer)" == 524288000 ]] || fail 'git would cut a large push into pieces'
 backup="$(find "$home/.config-backups" -name .bashrc -print -quit)"
 [[ -n "$backup" ]] && [[ "$(cat "$backup")" == 'original shell configuration' ]] || fail 'original shell configuration lost'
 [[ "$(readlink -f "$home/.bashrc")" == "$ROOT/dotfiles/bashrc" ]] || fail 'shell config not applied'
