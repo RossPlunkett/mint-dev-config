@@ -25,6 +25,7 @@ for unit in "$@"; do
         stop) [[ ! -s "$WORK/on/$unit" ]] || kill -TERM "$(cat "$WORK/on/$unit")"; rm -f "$WORK/on/$unit" "$WORK/activating/$unit" ;;
         is-active) [[ ! -e "$WORK/activating/$unit" ]] || { echo activating; exit 3; }
             [[ -e "$WORK/on/$unit" ]] && echo active || { echo inactive; exit 3; } ;;
+        show) [[ ! -e "$WORK/cgroups/$unit" ]] || echo "/$unit" ;;
         is-failed) [[ -e "$WORK/failed/$unit" ]] && echo failed || { echo inactive; exit 1; } ;;
     esac
 done'
@@ -96,6 +97,7 @@ for want in AGENT_OFFICE_ME=masterpad AGENT_OFFICE_MACHINE=masterpad AGENT_OFFIC
 done
 ! grep -q AGENT_OFFICE_UNLOCKED "$work/env" || fail 'the office runs unlocked'
 ! grep -q 'long enough' "$work/runs" || fail 'the password is on a command line'
+grep -qxF AGENT_OFFICE_PTY_SCOPE=agent-office-ptys-masterpad "$work/env" || fail 'the terminals run in the unit of the office, and end with it'
 grep -q 'StartLimitBurst=' "$work/runs" || fail 'an office that keeps failing is started again forever'
 "$prog" stop >/dev/null
 [[ -z "$(on)" ]] || fail "after stop there run: $(on)"
@@ -140,7 +142,7 @@ printf '[Unit]\nConditionPathExists=%s/.agent-office/voice.json\n' "$data" >"$HO
 : >"$work/calls"
 office stop >/dev/null
 [[ -z "$(on)" ]] || fail "after stop there run: $(on)"
-[[ "$(grep ' stop ' "$work/calls" | tr '\n' ',')" == "--user stop $startup,--user stop $keys,--user stop $unit,--user stop voice-speak.service voice-listen.service," ]] || fail "stopped in this order: $(cat "$work/calls")"
+[[ "$(grep ' stop ' "$work/calls" | tr '\n' ',')" == "--user stop $startup,--user stop $keys,--user stop $unit,--user stop voice-speak.service voice-listen.service,--user stop agent-office-ptys-masterpad_*.scope," ]] || fail "stopped in this order: $(cat "$work/calls")"
 [[ "$(office)" == *stopped*'voices    off'* ]] || fail "status after stop says: $(office)"
 ! grep -qE 'enable|WantedBy' "$work/calls" "$work/runs" || fail 'something was put in startup'
 pass 'the voices, speech to text and the number pad start and stop with the office that hosts them'
@@ -262,6 +264,35 @@ update
 rm "$work/no-linger"; update
 [[ "$("$prog" status)" == *'on: the office starts with the computer'* ]] || fail 'the next update does not put it right'
 pass 'an update turns it on where nobody said off'
+
+# An update stops the office and not its agents' terminals: those from before, in the office's own unit, are moved out of it
+# first, with what runs in them and what an agent started and detached. Without that nothing is stopped.
+export AGENT_OFFICE_CGROUPS="$work/cgroups"
+mkdir -p "$work/cgroups/$unit"
+stub busctl '[[ ! -e "$WORK/no-move" ]] || { echo "Access denied" >&2; exit 1; }
+echo "busctl $*" >>"$WORK/calls"
+while [[ "$1" != *au ]]; do shift; done; [[ "$1" != ssau ]] || shift 2
+for pid in "${@:3:$2}"; do echo "$pid" >>"$WORK/moved"; sed -i "/^$pid\$/d" "$WORK"/cgroups/*/cgroup.procs; done'
+"$prog" start >/dev/null
+bash -c 'exec -a agent-office-ptys bash -c "sleep 60 & echo \$! >\"$WORK/below\"; wait"' & host=$!
+(AGENT_OFFICE_WORKER_ID=w1 setsid -f bash -c 'echo $$ >"$WORK/detached"; exec sleep 60')
+sleep 60 & other=$!
+sleep 0.3
+below="$(cat "$work/below")" detached="$(cat "$work/detached")"
+printf '%s\n' "$(cat "$work/on/$unit")" "$host" "$below" "$detached" "$other" >"$work/cgroups/$unit/cgroup.procs"
+: >"$work/calls"; touch "$work/no-move"
+if out=$(AGENT_OFFICE_REPO="$work/origin" "$prog" update --anyway 2>&1); then fail 'an update went on without its terminals'; fi
+[[ "$out" == *'Access denied'*'nothing was changed'* && "$(on)" == "$unit "* ]] && ! grep -q ' stop ' "$work/calls" || fail "terminals that can't be moved: $out"
+rm "$work/no-move"; update
+[[ "$(sort "$work/moved")" == "$(printf '%s\n' "$host" "$below" "$detached" | sort)" ]] || fail "moved: $(cat "$work/moved"), not $host $below $detached"
+grep -qE "StartTransientUnit .* agent-office-ptys-masterpad_before-[0-9]+\.scope fail" "$work/calls" || fail "not in a scope that stop ends: $(cat "$work/calls")"
+[[ "$(on)" == "$unit "* ]] && grep -q "stop $unit" "$work/calls" && ! grep -q 'stop agent-office-ptys' "$work/calls" || fail "the update ended the terminals, or did not restart the office: $(cat "$work/calls")"
+kill "$host" "$below" "$detached" "$other"
+: >"$work/cgroups/$unit/cgroup.procs"; : >"$work/calls"; update
+! grep -q busctl "$work/calls" || fail 'an office whose terminals are apart already had some moved'
+"$prog" stop >/dev/null
+grep -qxF -- '--user stop agent-office-ptys-masterpad_*.scope' "$work/calls" || fail 'stop leaves the terminals'
+pass "an update leaves the agents' terminals running, also those in the unit of an older start"
 
 # An update whose build fails stopped the office, but nobody did: a login brings it back.
 "$prog" start >/dev/null

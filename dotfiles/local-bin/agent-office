@@ -7,7 +7,8 @@
 #
 #   agent-office install          clone the office into its install directory, build it, put office-tasks on PATH,
 #                                 install the worker tools
-#   agent-office update           fast-forward the install to origin's branch (dev), rebuild, restart it if it was running.
+#   agent-office update           fast-forward the install to origin's branch (dev), rebuild, restart it if it was running;
+#                                 its agents keep working in their terminals meanwhile.
 #                                 A version that links over Tailscale only is refused while Tailscale isn't up here or an
 #                                 office isn't on it; --anyway takes it nevertheless
 #   agent-office start | run      start the office in the background on this machine's port
@@ -474,7 +475,13 @@ cmd_update() {
   may_link "${1:-}"
   # Stopped before any file of the clone changes: the running office loads its code and modules from it.
   # That stop is the update's, not the person's: one that fails leaves the office to the next login or start.
-  if ((was_running)); then cmd_stop; trap 'rm -f "$STOPPED"' EXIT; fi
+  if ((was_running)); then
+    # One started before AGENT_OFFICE_PTY_SCOPE has its terminals in its own unit.
+    "$SCRIPTS/spare-terminals.py" "$UNIT" "agent-office-ptys-${MACHINE}_before-$(date +%s).scope" \
+      || die "nothing was changed: the agents' terminals could not be kept apart from the office (see above). To update without them: agent-office stop, then agent-office update, then agent-office start"
+    cmd_stop keep
+    trap 'rm -f "$STOPPED"' EXIT
+  fi
   # A clone on another branch (an older install on main) moves to this one; it must only move forward.
   if [[ "$(git -C "$INSTALL" branch --show-current)" != "$BRANCH" ]]; then
     git -C "$INSTALL" merge-base --is-ancestor HEAD FETCH_HEAD \
@@ -487,12 +494,13 @@ cmd_update() {
   (cd "$INSTALL" && npm ci --no-audit --no-fund && npm run build)
   install_cli
   link_skills
-  install_tools || say "worker tools not complete (they need sudo): run agent-office install in a terminal"
   # The number pad's program, if it runs, goes on with the new version.
   systemctl --user try-restart agent-office-voice-keys.service 2>/dev/null || true
-  startup_default
   say "updated to $(git -C "$INSTALL" log -1 --format='%h %s')"
   if ((was_running)); then cmd_start; else say "the office was not running; start it with agent-office start"; fi
+  # Last, because they may ask for the computer's password: terminals no office comes back for end after half an hour.
+  startup_default
+  install_tools || say "worker tools not complete (they need sudo): run agent-office install in a terminal"
 }
 
 use_node() {
@@ -560,7 +568,8 @@ cmd_start() {
       -p StartLimitIntervalSec=120 -p StartLimitBurst=5 -p ExecStopPost="-$SELF ended" \
       -p StandardOutput="append:$LOG" -p StandardError="append:$LOG" \
       -E PATH="$HOME/.local/bin:$HOME/.opencode/bin:/home/linuxbrew/.linuxbrew/bin:$HOME/.bun/bin:/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin" \
-      -E AGENT_OFFICE_MACHINE="$MACHINE" -E AGENT_OFFICE_INSTALL_DIR="$INSTALL" "${kept[@]}" "$SELF" serve 9>&-
+      -E AGENT_OFFICE_MACHINE="$MACHINE" -E AGENT_OFFICE_INSTALL_DIR="$INSTALL" -E AGENT_OFFICE_PTY_SCOPE="agent-office-ptys-$MACHINE" \
+      "${kept[@]}" "$SELF" serve 9>&-
   ) || found=$?
   ((found == 0 || found == 3)) || exit "$found"
   # A computer that has just started has a busy disk; there it is only given up on once it is down for good.
@@ -583,9 +592,13 @@ cmd_start() {
   die "the office did not come up on port $PORT; see $LOG"
 }
 
+# The terminal hosts, each in a scope of its own (AGENT_OFFICE_PTY_SCOPE, set by cmd_start), with all the workers in them.
+terminals_stop() { systemctl --user stop "agent-office-ptys-${MACHINE}_*.scope" 2>/dev/null || true; }
+
+# cmd_stop keep: the update's stop, which leaves the workers' terminals to the office it starts again.
 cmd_stop() {
   need_machine
-  local pids
+  local pids keep="${1:-}"
   mkdir -p "$STATE"
   this_boot >"$STOPPED"
   # Where it only waits to start, that is what stops.
@@ -594,9 +607,10 @@ cmd_stop() {
     say "not running"
     if hosts_voices && own_keys; then systemctl --user stop "$KEYS" || true; fi
     voices_stop
+    [[ "$keep" == keep ]] || terminals_stop
     return 0
   fi
-  say "stopping the office and its agents (saved work is kept)"
+  if [[ "$keep" == keep ]]; then say "stopping the office; its agents keep working"; else say "stopping the office and its agents (saved work is kept)"; fi
   # The number pad first, while there is an office to take what was just said.
   if hosts_voices && own_keys; then systemctl --user stop "$KEYS" || true; fi
   systemctl --user stop "$UNIT" 2>/dev/null || true
@@ -605,7 +619,8 @@ cmd_stop() {
   # shellcheck disable=SC2086
   [[ -z "$pids" ]] || kill -TERM $pids 2>/dev/null || true
   for ((i = 0; i < 60; i++)); do
-    [[ -z "$(office_pids)" ]] && { voices_stop; say "stopped"; return 0; }
+    # The terminals last: this command may run in one of them.
+    [[ -z "$(office_pids)" ]] && { voices_stop; say "stopped"; [[ "$keep" == keep ]] || terminals_stop; return 0; }
     sleep 1
   done
   die "still running after 60 s (PID $(office_pids | tr '\n' ' ')); it was sent SIGTERM only, so check it before doing more"
@@ -1024,7 +1039,7 @@ Usage: agent-office <command>
 
   setup                 an office on a new computer: name, sign-ins, password, and the rest by itself
   install               clone the office, build it, install the worker tools (asks for sudo)
-  update [--anyway]     fast-forward to the branch, rebuild, restart if it was running
+  update [--anyway]     fast-forward to the branch, rebuild, restart if it was running; its agents keep working
   start | run           start the office in the background
   stop | exit | quit    stop the office and its agents (saved work is kept), until the computer starts again
   restart               stop, then start
