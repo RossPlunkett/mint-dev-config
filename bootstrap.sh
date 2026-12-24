@@ -70,6 +70,7 @@ Installation phases:
   - Always on: no sleep or lid suspend, screen stays lit and unlocked
   - Dictation (7 and 8 on the number pad): speech to text on the processor, 0.8 GB, in memory only while used
   - The number pad for the Agent Office while Num Lock is on, where an office with voice is installed
+  - One desk: all your computers go quiet while you talk to one of them
   - Network: a cable and Wi-Fi side by side, and ssh to tailnet machines by their short names
   - clip: the clipboards of your other machines, from any of them
   - bell: a word from a program on one machine to the session on another
@@ -120,6 +121,7 @@ install_editor_and_skills
 # Without it the rest of the machine is as good; it says itself what it misses.
 "$ROOT/scripts/install-voice.sh" || printf 'Dictation is not installed yet. Once that is put right: %s/scripts/install-voice.sh\n' "$ROOT"
 "$ROOT/scripts/install-voice-keys.sh"
+"$ROOT/scripts/install-one-desk.sh"
 ((SKIP_ANDROID_STUDIO)) || install_android_studio
 
 if ((WITH_PROJECTS)); then

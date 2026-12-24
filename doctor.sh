@@ -115,6 +115,14 @@ if compgen -G '/sys/class/power_supply/BAT*/capacity' >/dev/null; then
     fi
 fi
 
+# One desk: all computers quiet while you talk to one (scripts/install-one-desk.sh).
+if systemctl --user is-active --quiet one-desk.service; then
+    printf 'ok   one desk: %s\n' "$("$ROOT/dotfiles/local-bin/one-desk" status 2>&1)"
+else
+    printf 'MISS one desk, quiet while you talk (scripts/install-one-desk.sh)\n'
+    failures=$((failures + 1))
+fi
+
 # The lid (scripts/install-always-on.sh), only where there is one.
 if compgen -G "${LID_STATE:-/proc/acpi/button/lid/*/state}" >/dev/null; then
     if cmp -s "$ROOT/dotfiles/systemd/logind-always-on.conf" "${LOGIND_CONF:-/etc/systemd/logind.conf.d/50-always-on.conf}"; then

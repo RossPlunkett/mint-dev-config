@@ -182,6 +182,15 @@ Dictation, like Wispr Flow (`./scripts/install-voice.sh`; bootstrap runs it): ru
 - `--disable` removes both services.
 - Both start with the machine, except where its Agent Office hosts the voices (`agent-office voice host`): there they start and stop with the office ([Agent Office program](#agent-office-program)), and dictation works while it is on.
 
+### One desk: everything goes quiet while you talk
+
+While you talk to one computer, all of yours pause what plays (whatever shows itself to the desktop as a media player, Chrome with YouTube too) and mute every output; when you are done the sound comes back and what was paused goes on. One user service on each computer (`one-desk`, `scripts/install-one-desk.sh`, also without anybody signed in at the screen; `--disable` takes it away). The computers are the ones Tailscale lists as yours; they hear each other over it and nobody else, and nothing has to be opened in the firewall.
+
+- `one-desk status` says in one line what it does; `one-desk off` leaves this computer's sound alone (talking to it still quiets the others), `one-desk on` ends that.
+- What was muted or paused before stays so, and what you unmute or start yourself meanwhile stays so. Two talkers: back when both are done. A talker that is gone is given up after four seconds. After a crash, a restart or an unplugged device, what it had muted comes back.
+- A computer that records what its outputs play (OBS with desktop sound) is left loud, as muting would silence the recording. A program that records another program's sound or a microphone, as a DAW does, hears it all the same. A program that takes a sound card past PipeWire (ALSA's `hw:` devices, which the Ross-o-Fone host offers as a choice of its own) is not reached.
+- For programs: `one-desk talking NAME [--while PID]`, `one-desk done NAME`, `one-desk let-through [SECONDS]` for a note of their own; the program's own head says more.
+
 ### The number pad and the Agent Office
 
 With Num Lock on, the number pad belongs to the Agent Office, in every program: hold `.` and talk. With Num Lock off, the program in front has it. It is switched on at every login; `num-lock keep` also keeps it on when a keyboard is plugged in or wakes up. **Super+N** (`num-lock`, in bspwm and i3) switches Num Lock, for keyboards without the key, and a notification says who has the number pad now.
