@@ -160,6 +160,10 @@ fi
 sleep 5; wait_free || { echo "$(date '+%F %T') no quiet moment, not compacted"; exit 1; }
 type_ "/compact Keep the task, the person's rules and decisions, what runs right now with names and paths, open questions and the next steps. The handoff $H holds the details: name it as the first thing to read." || exit 1
 sleep 15; wait_free || { echo "$(date '+%F %T') /compact typed, its end not seen"; exit 1; }
-[ -z "$MODE" ] || change_model
+if [ -n "$MODE" ]; then
+  change_model
+  # Only into the input line: a screen that Escape didn't close, or words begun meanwhile, come first.
+  wait_free || { say "compacted, but its input line is not free: not told to read $H"; exit 1; }
+fi
 type_ "Read $H whole, then load again the skills it names (offsite when you work off-site), then the files it lists, and go on where you stopped. No round of checks: you were gone for a moment only.${note:+ $note}"
 echo "$(date '+%F %T') compacted, told to read $H"
