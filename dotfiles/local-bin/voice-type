@@ -6,8 +6,8 @@
 # Speech becomes text on this machine (voice/listen-server.py), whose model loads while you talk and leaves the memory
 # again after five quiet minutes; `voice-type unload` has it leave now. Only that text goes to
 # Haiku to be tidied; VOICE_TYPE_RAW=1 skips that and nothing leaves the machine.
-# A recording is deleted only once its words are typed. One that could not be written down is kept in
-# ~/.local/state/voice-type, and `voice-type again` types the newest of them.
+# A recording that ends lies in ~/.local/state/voice-type and is deleted only once its words are typed. When that fails it
+# stays there, and `voice-type again` types the newest of them, without Enter.
 # For programs that speak to you, in $XDG_RUNTIME_DIR/voice-type: while `pid` names a running pw-record, you talk, and they
 # are silent; three quarters of a second after it they go on, or after a second and a half begin; when `tapped` gets newer, you tapped the key shortly, and what they were
 # saying ends for good.
@@ -58,38 +58,46 @@ tidy() {
 
 start() {
     # It records also while the listening service is away, as in an office update: `write` waits for it.
-    rm -f "$wav"
+    if [[ -s "$wav" ]]; then keep >/dev/null; fi  # From a recorder that died.
     pw-record --rate 16000 --channels 1 --format s16 "$wav" >/dev/null 2>&1 &
     printf '%s' "$!" >"$pid"
     tell wake
-    say "$1" 60000
+    if curl -fsS --max-time 2 "$listen/health" >/dev/null 2>&1; then say "$1" 60000
+    else say "$1 The listening service is away: it is written down when it is back." 60000; fi
 }
 stop() {
-    local mine
     finish
     say 'Writing it down…'
-    # Its own file from here on: the next recording may begin before this one is written down.
-    mine="$(mktemp "$dir/said.XXXXXX")"
+    write "$(keep)" "${1:-}"
+}
+# The recording gets a file of its own, on the disk: the next may begin before it is written down, and it outlives a crash.
+keep() {
+    local mine
+    mkdir -p "$kept"; chmod 700 "$kept"
+    mine="$(mktemp --suffix=.wav "$kept/$(date +%F-%H%M%S).XXX")"
     mv -f "$wav" "$mine"
-    write "$mine" "${1:-}"
+    printf '%s' "$mine"
 }
 heard() { curl -fsS --max-time 600 -H 'content-type: audio/wav' -H 'x-for: voice-type' --data-binary @"$1" "$listen/transcribe" | python3 -Ic 'import json,sys; print(json.load(sys.stdin)["text"], end="")'; }
 back() {
     local i
     for ((i = 0; i < ${VOICE_TYPE_WAIT:-60}; i++)); do sleep 1; curl -fsS --max-time 2 "$listen/health" >/dev/null 2>&1 && return; done
 }
-# Types what was said in the recording $1, then deletes it; `send` as $2 presses Enter too.
+# Types what was said in the recording $1, and only then deletes it; `send` as $2 presses Enter too.
 write() {
     local mine="$1" text
+    # One after the other: two that waited for the service would type into each other.
+    exec 9<"$kept"; flock 9
+    [[ -e "$mine" ]] || return 0
+    # Nothing but the head of a sound file.
+    (($(stat -c %s "$mine") > 44)) || { rm -f "$mine"; say 'Heard nothing'; return; }
     # Once more when the service is back: one that restarts, or a model that was killed for memory.
     text="$(heard "$mine")" || { say 'Writing it down, once more…' 60000; back; text="$(heard "$mine")"; } || {
-        mkdir -p "$kept"; chmod 700 "$kept"
-        [[ "$mine" == "$kept"/* ]] || mv "$mine" "$kept/$(date +%F-%H%M%S).wav"
-        say 'Not written down, but kept. Later: voice-type again' 10000; exit 1
+        say 'Not written down, but kept. Is the service on (systemctl --user start voice-listen)? Then: voice-type again' 10000; exit 1
     }
     [[ -n "$text" ]] || { rm -f "$mine"; say 'Heard nothing'; exit 0; }
     # On one line: a line break would be typed as Enter, and send it.
-    printf '%s' "$text" | tidy | tr -s '\n\t ' ' ' | xdotool type --clearmodifiers --delay 4 --file -
+    printf '%s' "$text" | tidy | tr -s '\n\t ' ' ' | xdotool type --clearmodifiers --delay 4 --file - || { say 'Not typed, but kept. Later: voice-type again' 10000; exit 1; }
     rm -f "$mine"
     # A moment, so that a terminal takes it for a key and not for the end of pasted text.
     if [[ "${2:-}" == send ]]; then sleep 0.15; xdotool key --clearmodifiers Return; fi

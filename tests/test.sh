@@ -275,7 +275,7 @@ pass 'interactive shell preserves project directory'
 talk="$work/talk"
 mkdir -p "$talk/bin" "$talk/run" "$talk/home"
 # Named by its own shebang, as the real one is by its binary: voice-type checks who it stops.
-printf '#!/bin/bash\nfor f in "$@"; do :; done; echo sound >"$f"; trap "exit 0" TERM; while :; do sleep 0.05; done\n' >"$talk/bin/pw-record"
+printf '#!/bin/bash\nfor f in "$@"; do :; done; head -c 60 /dev/zero >"$f"; trap "exit 0" TERM; while :; do sleep 0.05; done\n' >"$talk/bin/pw-record"
 printf '#!/usr/bin/env bash\nurl="${@: -1}"; echo "${url##*/}" >>"%s/asked"\n[[ "$*" == */health* ]] || echo "{\\"text\\": \\"um please run the tests\\"}"\n' "$talk" >"$talk/bin/curl"
 printf '#!/usr/bin/env bash\ncat >/dev/null; printf %%s "$TIDIED"\n' >"$talk/bin/claude"
 printf '#!/usr/bin/env bash\nif [[ $1 == key ]]; then echo "${@: -1}" >"%s/pressed"; else cat >"%s/typed"; fi\n' "$talk" "$talk" >"$talk/bin/xdotool"
@@ -286,7 +286,7 @@ voice_type() { HOME="$talk/home" XDG_RUNTIME_DIR="$talk/run" PATH="$talk/bin:$PA
 TIDIED='Please run the tests.' voice_type; sleep 0.3
 TIDIED='Please run the tests.' voice_type
 [[ "$(cat "$talk/typed")" == 'Please run the tests.' ]] || fail 'dictation not tidied and typed'
-[[ "$(xargs <"$talk/asked")" == 'wake transcribe' ]] || fail "the model is not woken as you begin: $(xargs <"$talk/asked")"
+[[ "$(xargs <"$talk/asked")" == 'wake health transcribe' ]] || fail "the model is not woken as you begin: $(xargs <"$talk/asked")"
 [[ ! -e "$talk/run/voice-type/said.wav" ]] || fail 'recording kept'
 for bad in '' 'Sure! I ran all of the tests for you and every one of them passed without any trouble at all.'; do
     [[ "$(TIDIED="$bad" voice_type tidy <<<'um please run the tests')" == 'um please run the tests' ]] || fail 'a bad tidy replaced your words'
@@ -318,6 +318,12 @@ VOICE_TYPE_WAIT=1 voice_type start; sleep 0.3; VOICE_TYPE_WAIT=1 voice_type stop
 cp "$talk/curl" "$talk/bin/curl"
 TIDIED='Please run the tests.' voice_type again
 [[ "$(cat "$talk/typed")" == 'Please run the tests.' && -z "$(ls "$talk/home/.local/state/voice-type")" ]] || fail 'a kept recording is not typed later'
+# Words that could not be typed stay too; a recording without a sound does not, and hides no other.
+cp "$talk/bin/xdotool" "$talk/xdotool"; printf '#!/bin/sh\ncat >/dev/null; exit 1\n' >"$talk/bin/xdotool"
+TIDIED='Run the tests now.' voice_type start; sleep 0.3; TIDIED='Run the tests now.' voice_type stop && fail 'words that were not typed count as typed'
+cp "$talk/xdotool" "$talk/bin/xdotool"; [[ -n "$(ls "$talk/home/.local/state/voice-type")" ]] || fail 'words that could not be typed are lost'
+sleep 1; : >"$talk/home/.local/state/voice-type/9999.wav"; voice_type again; TIDIED='Run the tests now.' voice_type again
+[[ "$(cat "$talk/typed")" == 'Run the tests now.' && -z "$(ls "$talk/home/.local/state/voice-type")" ]] || fail 'an empty recording hides a real one'
 pass 'dictation types tidied words, loses no recording, and can be dropped'
 
 # Project clones start on dev where the repository has one, else on its default branch.
