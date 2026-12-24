@@ -1,21 +1,31 @@
 #!/usr/bin/env bash
 # A Claude Code session compacts itself, the person types nothing. Run by the session that writes its handoff:
-#   setsid scripts/compact-self <handoff file> >>~/.local/state/smart-compact/log 2>&1 </dev/null &
-# and then it ends its turn. This script waits for the end of the turn, types /compact into the session's own
+#   setsid scripts/compact-self [--model working|person [--floor <id>]] [<handoff file>] >>~/.local/state/smart-compact/log 2>&1 </dev/null &
+# --model changes an orchestrator's model as well: after the compaction, or at once when there is no handoff. Which
+# two models those are says `office-codex roles`; without that the model is left alone. From outside a session,
+# TMUX_PANE=<target> names the window. And then it ends its turn. This script waits for the end of the turn, types /compact into the session's own
 # terminal, waits until that is through, and types that it shall read the handoff and go on.
 # Works in kitty with remote control on a socket (mint-dev-config sets that up) and in tmux. In any other
 # terminal it says so and exits 3: then the person types /compact.
 # It types only into the window it was started from, and only when the input line there is empty: words the
 # person is typing are never mixed with it. After 20 minutes without a chance it gives up.
 set -u
-H=${1:?handoff file}; [ -s "$H" ] || { echo "no handoff in $H"; exit 1; }
+MODE= FLOOR= H=
+while [ $# -gt 0 ]; do case "$1" in
+  --model) MODE=${2:-}; case "$MODE" in working|person) ;; *) echo "--model is working or person"; exit 1 ;; esac; shift 2 ;;
+  --floor) FLOOR=${2:?floor id}; shift 2 ;;
+  *) H=$1; [ -s "$H" ] || { echo "no handoff in $H"; exit 1; }; shift ;;
+esac; done
+[ -n "$H$MODE" ] || { echo "no handoff in $H"; exit 1; }
 if [ -n "${TMUX_PANE:-}" ]; then
   look() { tmux capture-pane -e -p -t "$TMUX_PANE"; }
   type_() { tmux send-keys -t "$TMUX_PANE" -l "$1" && sleep 1 && tmux send-keys -t "$TMUX_PANE" Enter; }
+  key() { tmux send-keys -t "$TMUX_PANE" -l "$1"; }
 elif [ -n "${KITTY_WINDOW_ID:-}" ] && [ -n "${KITTY_LISTEN_ON:-}" ]; then
   k() { kitty @ --to "$KITTY_LISTEN_ON" "$@"; }
   look() { k get-text --ansi --match "id:$KITTY_WINDOW_ID"; }
   type_() { printf '%s' "$1" | k send-text --match "id:$KITTY_WINDOW_ID" --stdin && sleep 1 && printf '\r' | k send-text --match "id:$KITTY_WINDOW_ID" --stdin; }
+  key() { printf '%s' "$1" | k send-text --match "id:$KITTY_WINDOW_ID" --stdin; }
 else echo "no terminal I can type into"; exit 3; fi
 look >/dev/null || { echo "the terminal does not answer"; exit 3; }
 # Quiet: no turn runs and the input line is empty; a suggestion that Claude Code shows there in grey counts as empty.
@@ -37,8 +47,115 @@ for code, char in re.findall(r"\x1b\[([0-9;:]*)m|(.)", line[-1].split("❯", 1)[
 sys.exit(bool(re.sub(r"[\x00-\x1f]", "", typed)))'
 }
 wait_free() { local i; for i in $(seq 1 400); do free && sleep 3 && free && return 0; sleep 3; done; return 1; }
+say() { echo "$(date '+%F %T') $1"; }
+# "<model to be on>|<the other one>|<its effort>" from the office's one setting, or why the model is none of our business.
+models() {
+  command -v office-codex >/dev/null || return 1
+  timeout 20 office-codex roles --json 2>/dev/null | MODE="$MODE" FLOOR="$FLOOR" python3 -c '
+import json, os, re, sys
+try:
+    rows = json.load(sys.stdin)["orchestrator"]
+    row = next(r for r in rows if r.get("here") and not r.get("floor"))
+    row = next((r for r in rows if r.get("office") == row["office"] and r.get("floor") == os.environ["FLOOR"]), row)
+    def name(mode):
+        family, major, minor = re.search(r"claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?!\d)", row[mode]["model"]).groups()
+        return family.capitalize() + " " + major + ("." + minor if minor else "")
+    to = os.environ["MODE"]
+    print(name(to), name("person" if to == "working" else "working"), row[to]["effort"], sep="|")
+except Exception:
+    sys.exit(1)'
+}
+# What the screen asks for next, as src/server/workers/model-picker.ts of the office reads it. "✔" marks the model
+# the session is on.
+step() {
+  look | NAME="$1" OTHER="$2" EFFORT="$3" python3 -c '
+import os, re, sys
+name, other, effort = os.environ["NAME"], os.environ["OTHER"], os.environ["EFFORT"]
+text = re.sub(r"\x1b\[[0-9;:?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)", "", sys.stdin.read()).replace("\xa0", " ")
+tail = [l for l in text.splitlines() if l.strip()][-30:]
+def out(*s): print(*s); sys.exit()
+def under(head):
+    for i in range(len(tail) - 1, -1, -1):
+        if re.match(r"^[\s│]*" + head + r"[\s│]*$", tail[i]): return tail[i:]
+ask = under(r"Switch model\?")
+if ask:
+    marked = next((l for l in ask if "❯" in l), "")
+    if re.search(r"❯\s*1\.\s*Yes", marked): out("enter")
+    if re.search(r"❯\s*2\.", marked): out("up")
+    out("unknown its question to switch looks different")
+picker = under("Select model")
+if not picker: out("done" if "Set model to " + name in text else "closed")
+if not any(re.search("session only", l, re.I) for l in picker): out("unknown the picker offers no \"this session only\"")
+rows = [(bool(m[1]), m[2]) for m in (re.match(r"^[\s│]*(❯)?\s*\d+\.\s+(.*)$", l) for l in picker) if m]
+at = next((i for i, r in enumerate(rows) if r[0]), None)
+on = next((i for i, r in enumerate(rows) if "✔" in r[1]), None)
+if on is None: out("unknown the picker marks no model as the current one")
+if name not in rows[on][1] and other not in rows[on][1]: out("other")
+shown = next((m[1].lower() for m in (re.search(r"\b(low|medium|high|xhigh|max) effort", l, re.I) for l in picker) if m), None)
+if at == on and name in rows[on][1] and shown == effort: out("there")
+named = [i for i, r in enumerate(rows) if name in r[1]]
+to = next((i for i in named if "1M context" not in rows[i][1]), named[0] if named else None)
+if at is None or to is None: out("unknown the picker shows no " + ("marked row" if at is None else name))
+if at != to: out("down" if at < to else "up")
+efforts = ["low", "medium", "high", "xhigh", "max"]
+if not shown or effort not in efforts: out("unknown the picker shows no effort to set to " + effort)
+out("session" if shown == effort else "right" if efforts.index(shown) < efforts.index(effort) else "left")'
+}
+# Waits for a screen that is not $1 and says something known; the last word seen when the time is up.
+next_step() {
+  local s= i
+  for i in $(seq 1 20); do
+    sleep 0.3; s=$(step "$name" "$other" "$effort")
+    [ "$(look)" != "$1" ] && case "$s" in closed|unknown*) ;; *) break ;; esac
+  done
+  echo "$s"
+}
+# Puts the session on the model of $MODE through its own picker, for this session only: /model alone, never a value
+# after it (that would save it as the default for every session). Sets $note when the session should say something.
+note=
+change_model() {
+  local found name other effort s before why= i
+  found=$(models) || { say "the office does not say the orchestrator's models, model left as it is"; return; }
+  IFS='|' read -r name other effort <<<"$found"
+  [ "$name" != "$other" ] || { say "one model for both, $name: nothing to change"; return; }
+  free || { note="The model was not changed to $name: the input line was not free."; say "$note"; return 1; }
+  before=$(look); type_ /model
+  s=$(next_step "$before")
+  for i in $(seq 1 30); do
+    before=$(look)
+    case "$s" in
+      up) key $'\e[A' ;; down) key $'\e[B' ;; left) key $'\e[D' ;; right) key $'\e[C' ;;
+      enter) key $'\r' ;; session) key s ;;
+      *) break ;;
+    esac
+    s=$(next_step "$before")
+    [ "$(look)" != "$before" ] || { why="the picker did not take the keys"; break; }
+  done
+  case "$s" in
+    done) say "model is $name, $effort, for this session"; return ;;
+    there) say "already on $name" ;;
+    other) say "on a model somebody chose, left as it is" ;;
+    unknown*) why=${s#unknown } ;;
+    closed) why=${why:-the picker did not open, or did not say that the model is set} ;;
+    *) why=${why:-the picker did not take the keys} ;;
+  esac
+  # Escape also at a screen nobody knows, or a picker that looks different would eat the person's words; never into a turn.
+  for i in 1 2 3; do
+    look | grep -q 'esc to interrupt' && break
+    key $'\e'; sleep 1
+    case "$(step "$name" "$other" "$effort")" in closed|done) break ;; esac
+  done
+  # And "/model" itself, should it still stand in the line.
+  look | sed 's/\x1b\[[0-9;:]*m//g' | grep '^❯' | tail -n 1 | grep -q '^❯.\{1,2\}/model *$' && key $'\025'
+  [ -z "$why" ] || { note="The model was not changed to $name: $why."; say "$note"; return 1; }
+}
+if [ -z "$H" ]; then
+  sleep 5; wait_free || { say "no quiet moment, model not changed"; exit 1; }
+  change_model; exit
+fi
 sleep 5; wait_free || { echo "$(date '+%F %T') no quiet moment, not compacted"; exit 1; }
 type_ "/compact Keep the task, the person's rules and decisions, what runs right now with names and paths, open questions and the next steps. The handoff $H holds the details: name it as the first thing to read." || exit 1
 sleep 15; wait_free || { echo "$(date '+%F %T') /compact typed, its end not seen"; exit 1; }
-type_ "Read $H whole, then load again the skills it names (offsite when you work off-site), then the files it lists, and go on where you stopped. No round of checks: you were gone for a moment only."
+[ -z "$MODE" ] || change_model
+type_ "Read $H whole, then load again the skills it names (offsite when you work off-site), then the files it lists, and go on where you stopped. No round of checks: you were gone for a moment only.${note:+ $note}"
 echo "$(date '+%F %T') compacted, told to read $H"

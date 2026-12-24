@@ -36,6 +36,20 @@ It can type in kitty (with the remote control this repository sets up) and in tm
 
 You are told to read the handoff. Read it whole, load the skills it names again before you go on (a compaction keeps only a summary of them), then its files, tell the person in one sentence that you are back, and go on with the next step. Don't check on helpers, monitors or other machines: you were gone for a moment only, and what ends reports by itself.
 
+## Your model: only for an orchestrator
+
+The planning session and an off-site orchestrator have two models: one for working, one while the person talks with them. `office-codex roles` says which two, and after how many minutes without the person you go back (the Orchestrator lines; a line of your floor goes before the office's). No such lines: change nothing. The same script changes it, through the picker and for this session only. Never type `/model` or `/effort` with a value yourself: that saves it for every session.
+
+- **The person starts talking:** run it without a handoff, with `--model person`, answer them and end your turn: it switches then. Helpers and background commands go on.
+- **Set one timer** for that many minutes after their last words. When it fires, they have said nothing since and nothing of theirs is open: handoff (step 1), then compact with `--model working`.
+- **A compaction while they are away that long**, or when nobody ever talked with you, takes `--model working` too.
+
+```sh
+setsid ~/.agents/skills/smart-compact/scripts/compact-self --model person|working [--floor <your floor>] [<handoff file>] >>~/.local/state/smart-compact/log 2>&1 </dev/null &
+```
+
+It leaves a model that is neither of the two, and types nothing where both are the same. When the picker looks different it presses Escape, goes on, and its log and the line after a compaction say that the model was not changed: tell the person.
+
 ## When to say so
 
 Past about 150,000 tokens, compact at the next good moment without asking, also when a person talks with you: something is finished, or nothing is going on between you. Never in the middle of something with them, such as a question they haven't answered or a thing they are waiting to see. No reminders: say it in one sentence and do it. Not again before you have grown by about 40,000. An orchestrator nobody talks with does it at about 160,000, as its own instructions say. (Ross, 23 December 2026: "You can just go ahead and compact yourself, unless we're actively in the middle of something.")

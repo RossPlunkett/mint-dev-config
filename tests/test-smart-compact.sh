@@ -23,4 +23,53 @@ printf '%s\n' '❯ still typing' >"$tmp/plan"; if go; then no 'it gives up at a 
 rm "$tmp/h.md"; if go; then no 'without a handoff nothing happens'; fi
 echo handoff >"$tmp/h.md"; if env -u TMUX_PANE -u KITTY_WINDOW_ID "$run" "$tmp/h.md" >"$tmp/said"; then no 'no terminal'; fi
 grep -q 'no terminal' "$tmp/said" || no 'it says that it cannot type'
-echo 'ok - a session compacts itself, and never types over the person'
+
+# The model: a tmux that is a picker which takes keys, and an office-codex that says which two models there are.
+export TMUX_PANE=%1; printf '❯ \n' >"$tmp/plan"
+cat >"$tmp/bin/tmux" <<'PY'
+#!/usr/bin/env python3
+import json, os, sys
+f = os.environ["T"] + "/term.json"; t = json.load(open(f))
+rows, efforts = ["Default (recommended)  Opus 5.6 with 1M context", "Sonnet                 Sonnet 5.6", "Opus                   Opus 5.6", "Haiku                  Haiku 5.5"], ["low", "medium", "high"]
+if sys.argv[1] == "capture-pane":
+    if t["open"]:
+        print(" Select model")
+        for i, r in enumerate(rows): print(" %s %d. %s%s" % ("❯" if i == t["at"] else " ", i + 1, r, " ✔" if i == t["on"] else ""))
+        print(" ◐ %s effort ← → to adjust\n %s" % (t["effort"].capitalize(), t["foot"]))
+    else: print("%s\n❯ %s" % (t["said"], t["line"]))
+    sys.exit()
+k = sys.argv[-1]; t["keys"].append(k)
+if k == "Enter":
+    if t["line"] == "/model": t.update(open=True, at=t["on"], line="")
+    else: t["line"] = ""
+elif not t["open"]: t["line"] = "" if k in ("\x15", "\x1b") else t["line"] + k
+elif k == "\x1b[A": t["at"] -= 1
+elif k == "\x1b[B": t["at"] += 1
+elif k in ("\x1b[C", "\x1b[D"): t["effort"] = efforts[efforts.index(t["effort"]) + (1 if k == "\x1b[C" else -1)]
+elif k == "\x1b": t["open"] = False
+elif k == "s": t.update(open=False, on=t["at"], said="Set model to %s for this session only" % rows[t["at"]].split("  ")[-1].strip())
+json.dump(t, open(f, "w"))
+PY
+cat >"$tmp/bin/office-codex" <<'SH'
+#!/bin/sh
+[ -s "$T/rows" ] || exit 2
+cat "$T/rows"
+SH
+chmod +x "$tmp/bin"/*
+rows() { echo "{\"orchestrator\":[{\"office\":\"a\",\"here\":true,\"working\":{\"model\":\"claude/claude-$1\",\"effort\":\"medium\"},\"person\":{\"model\":\"claude/claude-opus-5-6\",\"effort\":\"medium\"}}]}" >"$tmp/rows"; }
+on() { printf '{"open":false,"at":0,"on":%s,"effort":"high","line":"","said":"","keys":[],"foot":"%s"}' "$1" "${2:-s to use this session only}" >"$tmp/term.json"; }
+now() { python3 -c 'import json, os; t = json.load(open(os.environ["T"] + "/term.json")); print(t["on"], t["effort"], t["open"], repr(t["line"]), len(t["keys"]))'; }
+rows sonnet-5-6
+on 2; "$run" --model working >"$tmp/said" || no "down: $(cat "$tmp/said")"
+[[ "$(now)" == "1 medium False '' "* ]] || no "Sonnet, medium, for this session: $(now)"
+"$run" --model person >"$tmp/said" || no "up: $(cat "$tmp/said")"
+[[ "$(now)" == "2 medium False '' "* ]] || no "Opus, not its 1M row: $(now)"
+on 3; "$run" --model working >"$tmp/said" || no "a third model: $(cat "$tmp/said")"
+[[ "$(now)" == "3 high False '' "* ]] || no "somebody's model stays: $(now)"
+on 2 'Enter to set as default'; if "$run" --model working >"$tmp/said"; then no 'a picker without "this session only"'; fi
+[[ "$(now)" == "2 high False '' "* ]] || no "left by Escape: $(now)"
+on 2 'Enter to set as default'; "$run" --model working "$tmp/h.md" >"$tmp/said" || no 'it goes on with the compaction'
+grep -q 'The model was not changed to Sonnet 5.6' <(python3 -c 'import json, os; print(*json.load(open(os.environ["T"] + "/term.json"))["keys"])') || no 'and the session is told'
+rows opus-5-6; on 2; "$run" --model working >"$tmp/said"; [[ "$(now)" == *" 0" ]] || no 'one model for both: nothing is typed'
+: >"$tmp/rows"; on 2; "$run" --model working >"$tmp/said"; [[ "$(now)" == *" 0" ]] || no 'no list: nothing is typed'
+echo 'ok - a session compacts itself, changes its model for this session only, and never types over the person'
