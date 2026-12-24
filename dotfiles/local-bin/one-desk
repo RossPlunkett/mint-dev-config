@@ -12,6 +12,9 @@
 
 WHO names the talker (number-pad, voice-type); two talk, and it is quiet until both are done.
 
+The number pad, voice-type and the Agent Office (its pages and phones) say when the person is recorded. While this
+machine is quiet, $XDG_RUNTIME_DIR/one-desk.quiet is there, for a program here that speaks to wait.
+
 The service hears its own user on a socket in $XDG_RUNTIME_DIR, and the person's other machines on this one's
 Tailscale address alone, one datagram each: "one-desk talking WHO" or "one-desk done WHO". Nothing else is taken, and
 nothing that comes in is ever run. What it mutes and pauses is written down before it does it, and undone from there,
@@ -24,6 +27,8 @@ import _socket, os, sys
 PORT = 47800
 RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
 SOCKET = os.path.join(RUNTIME, "one-desk.sock")
+# There while this machine is quiet: a program here that speaks (the Agent Office) waits, else nothing hears it.
+QUIET = os.path.join(RUNTIME, "one-desk.quiet")
 OFF = os.path.expanduser("~/.config/mint-dev-config/one-desk-off")
 
 
@@ -448,6 +453,11 @@ class Desk:
             self.recording = bool(recorders) and self.records(recorders, self.listed("sources")[0])
         quiet = self.wanted()
         now = self.time.monotonic()
+        if quiet != os.path.exists(QUIET):
+            if quiet:
+                open(QUIET, "w").close()
+            else:
+                os.remove(QUIET)
         if quiet:
             began = not self.quiet
             self.quiet = True
