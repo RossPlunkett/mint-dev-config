@@ -1,0 +1,12 @@
+[Unit]
+Description=One desk: all of a person's computers go quiet while they talk to one
+After=pipewire-pulse.service
+
+[Service]
+Type=exec
+ExecStart=%h/.local/bin/one-desk serve
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target

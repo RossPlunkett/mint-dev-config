@@ -1,0 +1,556 @@
+#!/usr/bin/python3 -IS
+"""One desk: while a person talks to one of their computers, all of them are quiet.
+
+  one-desk talking [WHO] [--while PID]   somebody began: every machine pauses what plays and mutes every output.
+                                         Say it again at least every 3 s, or give --while: then it lasts as long
+                                         as that process (the recorder) and needs nothing more
+  one-desk done [WHO]                    that one is done; sound comes back when the last one is
+  one-desk let-through [SECONDS]         open this machine's outputs that long (default 0.5), for a note of one's own
+  one-desk status                        one line: what it does right now
+  one-desk off | on                      leave this machine's sound alone (its talking still quiets the others)
+  one-desk serve                         the service (dotfiles/systemd/one-desk.service)
+
+WHO names the talker (number-pad, voice-type); two talk, and it is quiet until both are done.
+
+The service hears its own user on a socket in $XDG_RUNTIME_DIR, and the person's other machines on this one's
+Tailscale address alone, one datagram each: "one-desk talking WHO" or "one-desk done WHO". Nothing else is taken, and
+nothing that comes in is ever run. What it mutes and pauses is written down before it does it, and undone from there,
+after a crash too.
+"""
+import _socket, os, sys
+
+# Only what the command needs is imported up here, and _socket, not socket, which takes 5 ms more: the command is on the
+# way between a key press and quiet.
+PORT = 47800
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+SOCKET = os.path.join(RUNTIME, "one-desk.sock")
+OFF = os.path.expanduser("~/.config/mint-dev-config/one-desk-off")
+
+
+def ask(line):
+    """One line to the service, one back. None when it isn't there."""
+    s = _socket.socket(_socket.AF_UNIX)
+    try:
+        s.settimeout(2)
+        s.connect(SOCKET)
+        s.sendall(line.encode() + b"\n")
+        said = b""
+        while not said.endswith(b"\n"):
+            more = s.recv(4096)
+            if not more:
+                break
+            said += more
+        return said.decode().rstrip("\n") or None
+    except OSError:
+        return None
+    finally:
+        s.close()
+
+
+def command(argv):
+    verb, rest = (argv[0], argv[1:]) if argv else ("", [])
+    if verb == "serve" and not rest:
+        return serve()
+    if verb in ("off", "on") and not rest:
+        if verb == "off":
+            os.makedirs(os.path.dirname(OFF), exist_ok=True)
+            open(OFF, "w").close()
+        elif os.path.exists(OFF):
+            os.remove(OFF)
+        print(ask("status") or f"{verb}; the service is not running")
+        return 0
+    watch = []
+    if verb == "talking" and "--while" in rest:
+        at = rest.index("--while")
+        watch, rest = rest[at + 1:at + 2], rest[:at] + rest[at + 2:]
+        if not "".join(watch).isdigit():
+            verb = ""
+    most = {"talking": 1, "done": 1, "let-through": 1, "status": 0}.get(verb)
+    if most is None or len(rest) > most or any(len(word.split()) != 1 for word in rest):
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    rest = rest or {"talking": ["me"], "done": ["me"], "let-through": ["0.5"], "status": []}[verb]
+    said = ask(" ".join([verb, *rest, *watch]))
+    if said is None:
+        print("one-desk: the service is not running (systemctl --user start one-desk)", file=sys.stderr)
+        return 1
+    if verb == "status":
+        print(said)
+    elif said != "ok":
+        print(f"one-desk: {said}", file=sys.stderr)
+        return 2
+    return 0
+
+
+def serve():
+    import site
+    site.main()  # -S left the system's packages out; dbus is one of them
+    Desk().run()
+    return 0
+
+
+# ---- the service -------------------------------------------------------------------------------------------
+
+BEAT = 1.0     # a talker with --while says so again to the other machines
+ALIVE = 4.0    # without a sign of life for this long, a talker is done
+FRESH = 2.0    # an output this new may still get its remembered mute from WirePlumber
+TALKERS = 32
+METERS = ("cava", "pavucontrol")  # they listen to an output to draw it, and record nothing
+MPRIS = "org.mpris.MediaPlayer2"
+
+
+class Desk:
+    def __init__(self):
+        import json, re, selectors, signal, socket, subprocess, threading, time
+        import dbus, dbus.lowlevel  # now, not at the first key press
+        self.dbus, self.socket = dbus, socket
+        self.json, self.re, self.subprocess, self.time, self.selectors = json, re, subprocess, time, selectors
+        self.talkers = {}   # (address, "" here; who) -> [until, pidfd or None]
+        self.quiet = False
+        self.recording = False  # something records what an output plays; looked at while somebody talks
+        self.through = 0.0
+        self.held = {}      # output index -> the port it is muted on in this quiet spell
+        self.his = set()    # (output, port) the person opened himself while quiet
+        self.since = {}     # output index -> when it was first seen
+        self.paused_at = 0.0
+        self.resumed = {}   # player -> when it was told to go on
+        self.bus = None
+        self.stop = False
+        self.beat_at = 0.0
+        self.udp = None
+        self.peers = {}     # Tailscale address -> name, the person's other machines
+        self.own = ""
+        self.asked_peers = threading.Event()
+        state = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+        self.file = os.path.join(state, "one-desk", "changed.json")
+        os.makedirs(os.path.dirname(self.file), exist_ok=True)
+        with open("/proc/sys/kernel/random/boot_id") as f:
+            self.boot = f.read().strip()
+        self.sinks, self.players = set(), set()  # what was changed and isn't undone yet
+        try:
+            with open(self.file) as f:
+                kept = json.load(f)
+            self.sinks = {(str(n), str(p)) for n, p in kept["sinks"]}
+            if kept["boot"] == self.boot:  # a player from before a restart of the computer is gone
+                self.players = {str(n) for n in kept["players"]}
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        self.saved = ""
+        self.sel = selectors.DefaultSelector()
+        if os.path.exists(SOCKET):
+            if ask("status") is not None:
+                sys.exit("one-desk: already running")
+            os.remove(SOCKET)
+        self.local = socket.socket(socket.AF_UNIX)
+        self.local.bind(SOCKET)
+        os.chmod(SOCKET, 0o600)
+        self.local.listen(16)
+        self.sel.register(self.local, selectors.EVENT_READ, self.on_command)
+        self.events = None
+        self.events_at = 0.0
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            signal.signal(sig, lambda *_: setattr(self, "stop", True))
+        threading.Thread(target=self.look_for_peers, daemon=True).start()
+
+    # ---- the other machines ----
+
+    def look_for_peers(self):
+        """Tailscale's own list: this person's machines, and nothing that has to be kept up by hand. In a thread of its
+        own, so that a slow Tailscale never holds up the quiet."""
+        while True:
+            try:
+                status = self.json.loads(self.subprocess.run(["tailscale", "status", "--json"], capture_output=True, timeout=10).stdout)
+                me = status["Self"]
+                v4 = lambda node: next((a for a in node.get("TailscaleIPs") or [] if "." in a), "")
+                self.peers = {v4(p): (p.get("DNSName") or p.get("HostName") or v4(p)).split(".")[0]
+                              for p in (status.get("Peer") or {}).values()
+                              if p.get("OS") == "linux" and v4(p)
+                              and (p.get("UserID") == me.get("UserID") or "tag:office" in (p.get("Tags") or []))}
+                self.own = v4(me)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, self.subprocess.TimeoutExpired):
+                pass
+            self.time.sleep(5)  # never more often than this
+            self.asked_peers.wait(55 if self.own else 0)
+            self.asked_peers.clear()
+
+    def listen(self):
+        if not self.own or (self.udp and self.udp.getsockname()[0] == self.own):
+            return
+        new = self.socket.socket(self.socket.AF_INET, self.socket.SOCK_DGRAM)
+        try:
+            new.bind((self.own, PORT))
+        except OSError:
+            new.close()
+            return
+        new.setblocking(False)
+        if self.udp:
+            self.sel.unregister(self.udp)
+            self.udp.close()
+        self.udp = new
+        self.sel.register(new, self.selectors.EVENT_READ, self.on_datagram)
+
+    def tell(self, verb, who):
+        """Sent and forgotten: a machine that is off or slow holds nobody up."""
+        for address in list(self.peers) if self.udp else []:
+            for _ in range(2 if verb == "done" else 1):
+                try:
+                    self.udp.sendto(f"one-desk {verb} {who}".encode(), (address, PORT))
+                except OSError:
+                    pass
+
+    def on_datagram(self, _):
+        for _ in range(64):
+            try:
+                data, (address, _) = self.udp.recvfrom(128)
+            except OSError:
+                return
+            said = self.re.fullmatch(rb"one-desk (talking|done) ([A-Za-z0-9._-]{1,32})", data)
+            if address not in self.peers:
+                self.asked_peers.set()  # a new machine of his is known at its next word
+            elif said:
+                key = (address, said[2].decode())
+                if said[1] == b"done":
+                    self.forget(key)
+                else:
+                    self.talker(key, None)
+
+    # ---- who talks ----
+
+    def talker(self, key, pidfd):
+        if key not in self.talkers and len(self.talkers) >= TALKERS:
+            return
+        if not self.talkers:
+            self.recording = False  # looked at anew
+        self.forget(key)
+        self.talkers[key] = [float("inf") if pidfd is not None else self.time.monotonic() + ALIVE, pidfd]
+        if pidfd is not None:
+            self.sel.register(pidfd, self.selectors.EVENT_READ, lambda _, key=key: self.gone(key))
+
+    def forget(self, key):
+        pidfd = self.talkers.pop(key, [0, None])[1]
+        if pidfd is not None:
+            self.sel.unregister(pidfd)
+            os.close(pidfd)
+
+    def gone(self, key):
+        """The process of --while ended."""
+        if key in self.talkers:
+            self.forget(key)
+            self.tell("done", key[1])
+
+    # ---- this machine's own user ----
+
+    def on_command(self, server):
+        conn, _ = server.accept()
+        with conn:
+            conn.settimeout(0.2)
+            try:
+                words = conn.recv(200).decode().split()
+                conn.sendall((self.answer(words) + "\n").encode())
+            except (OSError, ValueError):
+                pass
+
+    def answer(self, words):
+        verb, rest = (words[0], words[1:]) if words else ("", [])
+        if verb == "status":
+            return self.status()
+        if verb == "let-through" and len(rest) == 1:
+            seconds = float(rest[0]) if self.re.fullmatch(r"\d(\.\d+)?", rest[0]) else 0
+            if not 0 < seconds <= 3:
+                return "SECONDS is more than 0, at most 3"
+            self.through = self.time.monotonic() + seconds
+            if self.quiet:
+                self.open_outputs()
+            return "ok"
+        if verb not in ("talking", "done") or not 1 <= len(rest) <= 2 or not self.re.fullmatch(r"[A-Za-z0-9._-]{1,32}", rest[0]):
+            return "WHO is 1 to 32 letters, digits, dots, dashes"
+        who = rest[0]
+        if verb == "done":
+            self.forget(("", who))
+            self.tell("done", who)
+        else:
+            try:
+                pidfd = os.pidfd_open(int(rest[1])) if len(rest) == 2 else None
+            except (OSError, OverflowError):
+                return "no such process"
+            self.tell("talking", who)  # the others first: their quiet doesn't wait for this machine's
+            self.talker(("", who), pidfd)
+        if self.quiet != self.wanted():
+            self.apply()
+        return "ok"
+
+    def status(self):
+        off = os.path.exists(OFF)
+        names = ", ".join(f"{self.peers.get(a, a) if a else 'here'}/{who}" for a, who in sorted(self.talkers))
+        now = ("off on this machine" if off else "quiet" if self.quiet
+               else "left loud, what it plays is being recorded" if self.talkers and self.recording else "not quiet")
+        kept = f"; muted {len(self.sinks)}, paused {len(self.players)} to give back" if self.sinks or self.players else ""
+        others = ", ".join(sorted(self.peers.values())) if self.udp else "nobody (no Tailscale address)"
+        return f"{now}{'; talking: ' + names if names else ''}{kept}; tells: {others or 'nobody'}"
+
+    # ---- quiet ----
+
+    def save(self):
+        """Before every change: after a crash, this is what is put back."""
+        now = self.json.dumps({"boot": self.boot, "sinks": sorted(self.sinks), "players": sorted(self.players)})
+        if now == self.saved:
+            return
+        with open(self.file + ".new", "w") as f:
+            f.write(now)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(self.file + ".new", self.file)
+        self.saved = now
+
+    def pactl(self, *calls):
+        """What each of these pactl calls says, None for one that fails. All at once: each takes a few milliseconds."""
+        env = {**os.environ, "LC_ALL": "C.UTF-8"}
+        said, running = [], []
+        for args in calls:
+            try:
+                running.append(self.subprocess.Popen(["pactl", *args], stdout=self.subprocess.PIPE, stderr=self.subprocess.DEVNULL, env=env))
+            except OSError:
+                running.append(None)
+        for one in running:
+            out = None
+            if one:
+                try:
+                    out = one.communicate(timeout=2)[0]
+                    out = out if one.returncode == 0 else None
+                except self.subprocess.TimeoutExpired:
+                    one.kill()
+                    one.communicate()
+            said.append(out)
+        return said
+
+    def listed(self, *kinds):
+        """PipeWire's lists, or None for one it doesn't give."""
+        said = []
+        for out in self.pactl(*(("-f", "json", "list", kind) for kind in kinds)):
+            try:
+                said.append(self.json.loads(out))
+            except (ValueError, TypeError):
+                said.append(None)
+        return said
+
+    def records(self, recorders, sources):
+        """Whether something records what an output plays: muting it would silence the recording. (A program that
+        records another program's sound, or a microphone, hears it all the same.)"""
+        try:
+            monitors = {s["index"] for s in sources if s["name"].endswith(".monitor")}
+            return any(r["source"] in monitors and r["properties"].get("stream.monitor") != "true"
+                       and r["properties"].get("application.process.binary") not in METERS for r in recorders)
+        except (KeyError, TypeError, AttributeError):
+            return False
+
+    def outputs(self, sinks=None):
+        """(index, name, port, muted, new) of every output, or None when PipeWire doesn't answer."""
+        try:
+            found = [(s["index"], s["name"], s.get("active_port") or "", bool(s["mute"]))
+                     for s in (self.listed("sinks")[0] if sinks is None else sinks)]
+        except (KeyError, TypeError):
+            return None
+        now = self.time.monotonic()
+        self.since = {i: self.since.get(i, now) for i, *_ in found}
+        self.held = {i: p for i, p in self.held.items() if i in self.since}
+        return [(i, name, port, muted, now - self.since[i] < FRESH) for i, name, port, muted in found]
+
+    def mute_outputs(self, found):
+        """Every output that isn't quiet yet, except one the person opened himself."""
+        todo = []
+        for index, name, port, muted, new in found:
+            key = (name, port)
+            if muted:
+                self.held[index] = port
+            elif self.held.get(index) == port and not new:
+                # Muted by us a while ago and open now: the person did that, and it stays so.
+                if key in self.sinks:
+                    self.sinks.discard(key)
+                    self.his.add(key)
+            elif key not in self.his:
+                todo.append((index, name, port))
+                self.sinks.add((name, port))
+        self.save()
+        for (index, name, port), done in zip(todo, self.pactl(*(("set-sink-mute", name, "1") for _, name, _ in todo))):
+            if done is not None:
+                self.held[index] = port
+
+    def unmute_outputs(self, found):
+        """What we muted comes back. An output that is not there, or is on another port, stays written down."""
+        ours = [(name, port, muted, new) for _, name, port, muted, new in found if (name, port) in self.sinks]
+        opened = iter(self.pactl(*(("set-sink-mute", name, "0") for name, _, muted, _ in ours if muted)))
+        for name, port, muted, new in ours:
+            if (not muted or next(opened) is not None) and not new:
+                self.sinks.discard((name, port))
+        self.save()
+
+    def open_outputs(self):
+        self.pactl(*(("set-sink-mute", name, "0") for _, name, port, muted, _ in self.outputs() or []
+                     if muted and (name, port) in self.sinks))
+        self.held = {}  # so that they are muted again, and not taken for opened by the person
+
+    def player(self, name, method, *args, interface=MPRIS + ".Player", reply=True):
+        dbus = self.dbus
+        if not reply:
+            message = dbus.lowlevel.MethodCallMessage(name, "/org/mpris/MediaPlayer2", interface, method)
+            message.set_no_reply(True)
+            self.bus.send_message(message)
+            self.bus.flush()
+            return None
+        return self.bus.call_blocking(name, "/org/mpris/MediaPlayer2", interface, method, "s" * len(args), args, timeout=0.1)
+
+    def says(self, name, what):
+        dbus = self.dbus
+        return self.player(name, "Get", MPRIS + ".Player", what, interface=dbus.PROPERTIES_IFACE)
+
+    def playing(self):
+        """The unique bus names of the players that play and can pause."""
+        dbus = self.dbus
+        found = set()
+        try:
+            self.bus = self.bus or dbus.SessionBus(private=True)
+            names = [str(n) for n in self.bus.list_names() if n.startswith(MPRIS + ".")]
+        except dbus.DBusException:
+            self.bus = None
+            return found
+        for name in names:
+            try:
+                owner = str(self.bus.get_name_owner(name))
+                just = self.time.monotonic() - self.resumed.get(owner, -9) < 1
+                if (just or self.says(owner, "PlaybackStatus") == "Playing") and self.says(owner, "CanPause"):
+                    found.add(owner)
+            except dbus.DBusException:
+                pass  # gone, or too slow to answer: the mute covers it
+        return found
+
+    def resume_players(self):
+        dbus = self.dbus
+        for owner in self.players:
+            try:
+                self.bus = self.bus or dbus.SessionBus(private=True)
+                if self.says(owner, "PlaybackStatus") == "Paused":
+                    self.player(owner, "Play", reply=False)
+                    self.resumed[owner] = self.time.monotonic()
+            except dbus.DBusException:
+                pass
+        self.players = set()
+        self.save()
+
+    def wanted(self):
+        return bool(self.talkers) and not self.recording and not os.path.exists(OFF)
+
+    def apply(self):
+        """Makes the machine what the talkers call for. Safe to run at any time. While something records what an output
+        plays, the machine is left as it is: nothing muted and nothing paused."""
+        sinks = None
+        if self.talkers:
+            sinks, recorders = self.listed("sinks", "source-outputs")
+            self.recording = bool(recorders) and self.records(recorders, self.listed("sources")[0])
+        quiet = self.wanted()
+        now = self.time.monotonic()
+        if quiet:
+            began = not self.quiet
+            self.quiet = True
+            pause = set()
+            if began:
+                self.held, self.his, self.paused_at = {}, set(), now
+                pause = self.playing()
+                self.players |= pause
+                self.save()
+                dbus = self.dbus
+                for owner in pause:
+                    try:
+                        self.player(owner, "Pause", reply=False)
+                    except dbus.DBusException:
+                        pass
+            if now >= self.through:
+                self.mute_outputs(self.outputs(sinks) or [])
+        else:
+            self.quiet, self.through = False, 0.0
+            if self.sinks:
+                self.unmute_outputs(self.outputs() or [])
+            if self.players:
+                self.resume_players()
+
+    def started_again(self):
+        """A player we paused that plays now was started by the person: it is no longer ours to start."""
+        dbus = self.dbus
+        for owner in list(self.players):
+            try:
+                if self.says(owner, "PlaybackStatus") == "Playing":
+                    self.players.discard(owner)
+                    self.save()
+            except dbus.DBusException:
+                pass
+
+    # ---- the loop ----
+
+    def watch_outputs(self):
+        """pactl's own word of what changes: an output that appears, becomes the default, changes its port."""
+        try:
+            self.events = self.subprocess.Popen(["pactl", "subscribe"], stdout=self.subprocess.PIPE,
+                                                env={**os.environ, "LC_ALL": "C"})
+        except OSError:
+            return
+        self.sel.register(self.events.stdout, self.selectors.EVENT_READ, self.on_events)
+        self.outputs()  # so that what is here already doesn't pass for new
+
+    def on_events(self, pipe):
+        said = os.read(pipe.fileno(), 65536)
+        if not said:  # PipeWire restarts
+            self.sel.unregister(pipe)
+            pipe.close()
+            self.events.wait()
+            self.events = None
+        elif (self.quiet or self.sinks or self.talkers) and any(w in said for w in (b"on sink #", b"on server", b"on source-output #")):
+            self.apply()
+        elif b"'new' on sink #" in said:
+            self.outputs()  # its age is counted from when it came
+
+    def run(self):
+        second = 0.0
+        self.apply()  # what a crash left muted or paused comes back now
+        while not self.stop:
+            now = self.time.monotonic()
+            self.listen()
+            if not self.events and now >= self.events_at:
+                self.events_at = now + 2
+                self.watch_outputs()
+                if self.sinks:
+                    self.apply()
+            for key, _ in self.sel.select(0.1 if self.talkers or self.through else 1):
+                if self.sel.get_map().get(key.fd) is key:  # not forgotten by the one before
+                    key.data(key.fileobj)
+            now = self.time.monotonic()
+            for key, (until, _) in list(self.talkers.items()):
+                if until <= now:
+                    self.forget(key)
+            if now >= self.beat_at:
+                self.beat_at = now + BEAT
+                for (address, who), (_, pidfd) in self.talkers.items():
+                    if not address and pidfd is not None:
+                        self.tell("talking", who)
+            again = self.through and now >= self.through
+            if again:
+                self.through = 0.0
+            if again or self.quiet != self.wanted():
+                self.apply()
+            if now >= second:
+                second = now + 1
+                if self.quiet and now - self.paused_at > 1:
+                    self.started_again()
+                # A new output, watched until WirePlumber has had its say.
+                if not self.quiet and self.sinks and any(now - t < FRESH + 1 for t in self.since.values()):
+                    self.apply()
+        for address, who in list(self.talkers):
+            if not address:
+                self.tell("done", who)
+            self.forget((address, who))
+        self.apply()
+        if self.events:
+            self.events.kill()
+        os.remove(SOCKET)
+
+
+if __name__ == "__main__":
+    sys.exit(command(sys.argv[1:]))
