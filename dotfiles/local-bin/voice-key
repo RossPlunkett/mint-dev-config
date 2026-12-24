@@ -1,11 +1,12 @@
 #!/usr/bin/python3
 """Hold 7 on the number pad and talk: what you said is typed into the window in front (voice-type). 8 also presses Enter.
+5 and 6 are 7 and 8, and have the answers said in the fast robot voice; after 7 or 8 it is the good voice again.
 Tap one twice and nothing has to be held. Tap 7 twice to end it, or 8 twice to end it and press Enter; three quick taps on
-7, or a second one held for half a second, press Enter too. One tap alone changes nothing. The office's keys do the same.
+7, or a second one held for half a second, press Enter too (5 and 6 likewise). One tap alone changes nothing. The office's keys do the same.
 
 Only while Num Lock is on; with it off the program in front has the key. Started with the X11 session by
 ~/.config/autostart/voice-key.desktop, which scripts/install-voice.sh puts there. The Agent Office leaves a key alone
-that another program has. Usage: voice-key [the key that types, the key that types and presses Enter]
+that another program has. Usage: voice-key [the key that types, the one that presses Enter too [, the same two answered in the robot voice]]
 """
 import fcntl
 import os
@@ -38,43 +39,50 @@ LOCKS = [0xff14, 0xfe05, 0xfe13]
 
 
 class Keys:
-    def __init__(self, names):
+    def __init__(self, names, fast=()):
         self.d = display.Display()
         self.root = self.d.screen().root
         # What voice-type is told when each is let go.
-        self.syms = {XK.string_to_keysym(name): does for name, does in zip(names, ('stop', 'send'))}
+        self.syms = {XK.string_to_keysym(name): does for pair in (names, fast) for name, does in zip(pair, ('stop', 'send'))}
         if not all(self.syms):
-            sys.exit(f'voice-key: no such key: {" ".join(names)}')
+            sys.exit(f'voice-key: no such key: {" ".join([*names, *fast])}')
+        self.fast = {XK.string_to_keysym(name) for name in fast}
+        self.robot = set()  # Their codes.
         self.have = None
-        self.grabbed = False
+        self.lost = set()  # Codes another program has.
 
     def masks(self, syms):
         codes = {code for sym in syms for code, _ in self.d.keysym_to_keycodes(sym)}
         return {1 << i for i, row in enumerate(self.d.get_modifier_mapping()) if codes & {c for c in row if c}}
 
     def take(self):
-        """Grabs the keys while Num Lock is on. False where another program has one: tried again later."""
+        """Grabs the keys while Num Lock is on. Each by itself: an older office still has 5 and 6, and those are tried again
+        later. False where none of them could be had."""
         numlock = sum(self.masks([XK.XK_Num_Lock]))
         codes = {code: does for sym, does in self.syms.items() for code, _ in self.d.keysym_to_keycodes(sym)}
         rest = sorted({X.LockMask, *self.masks(LOCKS)} - {numlock})
+        self.robot = {code for sym in self.fast for code, _ in self.d.keysym_to_keycodes(sym)}
         now = (numlock, codes, rest)
-        if now == self.have and self.grabbed:
-            return True
-        for code in (self.have or (0, {}, []))[1]:
-            self.root.ungrab_key(code, X.AnyModifier)
-        self.have = now
-        taken = error.CatchError(error.BadAccess)
-        for code in codes if numlock else []:
+        if now == self.have:
+            todo = self.lost
+        else:
+            for code in (self.have or (0, {}, []))[1]:
+                self.root.ungrab_key(code, X.AnyModifier)
+            self.have = now
+            todo = set(codes) if numlock else set()
+        lost = set()
+        for code in todo:
+            taken = error.CatchError(error.BadAccess)
             for n in range(len(rest) + 1):
                 for some in combinations(rest, n):
                     self.root.grab_key(code, numlock | sum(some), False, X.GrabModeAsync, X.GrabModeAsync, onerror=taken)
-        self.d.sync()
-        self.grabbed = bool(numlock and codes) and not taken.get_error()
-        if not self.grabbed:
-            for code in codes:
-                self.root.ungrab_key(code, X.AnyModifier)
             self.d.sync()
-        return self.grabbed
+            if taken.get_error():
+                lost.add(code)
+                self.root.ungrab_key(code, X.AnyModifier)
+        self.d.sync()
+        self.lost = lost
+        return bool(numlock) and len(lost) < len(codes)
 
     def keep_on(self):
         numlock = sum(self.masks([XK.XK_Num_Lock]))
@@ -94,6 +102,8 @@ class Keys:
                     return None
                 if not select.select([self.d.fileno()], [], [], min(left, LOOK))[0]:
                     self.keep_on()
+                    if until is None and self.lost:
+                        self.take()  # One that another program had may be free now.
             e = self.d.next_event()
             if e.type == X.MappingNotify:
                 self.d.refresh_keyboard_mapping(e)
@@ -118,6 +128,7 @@ class Keys:
         # down: the key held, since when. tapped: the key of a first tap, whose recording goes on in case of a second.
         # free: recording without a key held, until taps end it: ends is their key, when the first was pressed, how many.
         down = tapped = ends = None
+        began = None  # The key of the recording that goes on.
         free = second = False
         until = longest = ended = None
         while True:
@@ -131,6 +142,7 @@ class Keys:
                     ends = None
                 elif got[0]:
                     _, code, at = got
+                    began = code
                     if ends is None or ends[0] != code or at - ends[1] > TAPS * 1000:
                         ends = (code, at, 0)
                     ends, down = (code, ends[1], ends[2] + 1), (code, at)
@@ -146,7 +158,7 @@ class Keys:
                         until = time.monotonic() + max(0, TAPS + 0.05 - late / 1000)
                     continue
                 if what is not None:
-                    self.say(what)
+                    self.say(what, began)
                     # The key that ended it may still be down, or come once more: neither is a new recording.
                     free, ends, until, ended = False, None, None, time.monotonic()
                     down, tapped = ('over', down[0]) if down else None, None
@@ -172,11 +184,12 @@ class Keys:
                 if tapped is not None and not second:
                     self.say('cancel')
                 self.say('meant' if second else 'start')
+                began = code
                 down, tapped, until = (code, at), None, None if second else time.monotonic() + MEANT
             elif not pressed and down is not None and code == down[0]:
                 until = None
                 if at - down[1] > SLIP:
-                    self.say(self.have[1].get(code, 'stop'))
+                    self.say(self.have[1].get(code, 'stop'), code)
                 elif second:
                     self.say('free')
                     free, longest = True, time.monotonic() + LONGEST
@@ -185,10 +198,11 @@ class Keys:
                     tapped, until = code, time.monotonic() + TWICE
                 down, second = None, False
 
-    @staticmethod
-    def say(what):
-        """Typing waits for the words: the next press must not wait for that."""
-        (subprocess.Popen if what in ('stop', 'send') else subprocess.run)([TYPE, what])
+    def say(self, what, code=None):
+        """Typing waits for the words: the next press must not wait for that. `code`: the key that ends it, which says how the
+        answer sounds. A voice-type from before passes over that word."""
+        ends = what in ('stop', 'send')
+        (subprocess.Popen if ends else subprocess.run)([TYPE, what, *(['fast' if code in self.robot else 'good'] if ends else [])])
 
 
 def main():
@@ -198,7 +212,10 @@ def main():
     except OSError:
         sys.exit('voice-key: already running')
     try:
-        Keys(sys.argv[1:3] if len(sys.argv) > 2 else ['KP_7', 'KP_8']).run()
+        if len(sys.argv) > 2:
+            Keys(sys.argv[1:3], sys.argv[3:5]).run()
+        else:
+            Keys(['KP_7', 'KP_8'], ['KP_5', 'KP_6']).run()
     except (error.DisplayError, error.ConnectionClosedError) as e:
         sys.exit(f'voice-key: no X11 desktop: {e}')
 

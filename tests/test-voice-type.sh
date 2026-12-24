@@ -8,6 +8,14 @@ export HOME="$work" PATH="$work/bin:$PATH" XDG_RUNTIME_DIR="$work/run"
 "$ROOT/dotfiles/local-bin/voice-type" stop; [[ ! -e "$work/run/voice-type/tapped" ]] || fail 'the end of a recording counts as a tap'
 "$ROOT/dotfiles/local-bin/voice-type" cancel; [[ -e "$work/run/voice-type/tapped" ]] || fail 'a short tap is not told'
 printf 'ok - a short tap on the key is told to whoever speaks\n'
+# The voice the answers are wanted in goes where the office reads it; a voice-key from before says none, which leaves no word.
+answers="$work/run/voice-type/answers"
+mkdir "$work/real"; cp /bin/sleep "$work/real/pw-record"
+ended() { "$work/real/pw-record" 5 & printf '%s' "$!" >"$work/run/voice-type/pid"; sleep 0.1; : >"$work/run/voice-type/said.wav"; "$ROOT/dotfiles/local-bin/voice-type" "$@" >/dev/null 2>&1; }
+ended stop; [[ ! -e "$answers" ]] || fail 'no word, yet a choice was written'
+ended stop fast; [[ "$(cat "$answers")" == fast ]] || fail 'the robot voice is not asked for'
+ended send good; [[ "$(cat "$answers")" == good ]] || fail 'the good voice is not back'
+printf 'ok - the key says which voice answers\n'
 # One desk: a key held says nothing until voice-key says it is meant; a toggle and two taps do at once, by the recorder's process.
 printf '#!/bin/sh\necho "$*" >>"%s/desk"\n' "$work" >"$work/bin/one-desk"; chmod +x "$work/bin/one-desk"
 ln -sf /bin/sleep "$work/bin/rec"; printf '#!/bin/sh\nexec "%s/bin/pw-record" 30\n' "$work" >"$work/bin/start-rec"
