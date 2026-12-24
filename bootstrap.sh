@@ -68,7 +68,7 @@ Installation phases:
   - The recommended NVIDIA driver, where there is an NVIDIA card and no driver yet
   - Low-latency audio: pipewire group (realtime), preempt=full threadirqs
   - Always on: no sleep or lid suspend, screen stays lit and unlocked
-  - Dictation (7 and 8 on the number pad): speech to text on the processor, 0.8 GB, in memory only while used
+  - Dictation (5 to 8 on the number pad): speech to text on the processor, 0.8 GB, in memory only while used
   - The number pad for the Agent Office while Num Lock is on, where an office with voice is installed
   - One desk: all your computers go quiet while you talk to one of them
   - Network: a cable and Wi-Fi side by side, and ssh to tailnet machines by their short names
