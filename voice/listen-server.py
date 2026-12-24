@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
-"""Speech to text on this machine, and a small voice for when the good ones can't be reached. Loopback only; keeps no recordings.
+"""Speech to text on this machine. Loopback only; keeps no recordings.
 
 The same file is in mint-dev-config and in new-agent-office (voice/): change both. Used by voice-type (dictation) and by
-the office's crew. This process holds no model: each is a process of its own, started when somebody talks or something is
-to be said, and ended after five quiet minutes, or sooner where memory runs short, so all of its memory is given back.
+the office's crew. This process holds no model: it is a process of its own, started when somebody talks, and ended after five quiet minutes, or sooner where memory runs short, so all of its memory is given back.
 
-  GET  /health      {"status", "model", "ears": {"loaded", "mb"}, "voice": {"installed", "loaded", "mb"}}
+  GET  /health      {"status", "model", "ears": {"loaded", "mb"}}
   POST /wake        somebody starts to talk: load, and keep it until their words are written down
   POST /done        they don't after all
   POST /transcribe  any audio -> {"text", "seconds", "peaks"}
-  POST /speak       {"text", "voice": a .safetensors voice, "plain": one of small/voices} -> audio/wav
   POST /names       {"from", "names": ["Drift Native"], "heard": [["Dana", "Data"]]}: words to know
-  POST /free        both models out of memory, now
+  POST /free        the model out of memory, now
 `x-for` says who asks (voice-type, an office). All but /transcribe need the header `x-voice`, which no web page may send here.
 """
 import glob
@@ -19,19 +17,16 @@ import json
 import os
 import re
 import signal
-import socket
 import struct
 import subprocess
 import sys
 import threading
 import time
 import unicodedata
-import urllib.parse
-import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HOME = os.environ.get("LISTEN_HOME") or os.path.dirname(os.path.realpath(__file__))
-EARS, SMALL, WORDS = (os.path.join(HOME, d) for d in ("ears", "small", "words"))
+EARS, WORDS = (os.path.join(HOME, d) for d in ("ears", "words"))
 PEAKS = 44
 RATE = 16000
 MAX_BYTES = 25 * 1024 * 1024
@@ -179,7 +174,7 @@ def right(text, names, heard):
     return text
 
 
-# ---- the models, each a process --------------------------------------------------------------------------------
+# ---- the model, a process ---------------------------------------------------------------------------------------
 
 class Model:
     def __init__(self):
@@ -204,19 +199,16 @@ class Model:
                 pass
         return {"loaded": self.loaded, "mb": mb}
 
-    def start(self, *what):
+    def start(self):
         """Its process, ready to work. With the lock."""
-        if not self.loaded or self.other(*what):
+        if not self.loaded:
             self.end()
             began = time.monotonic()
             self.served = False
-            self.launch(*what)
+            self.launch()
             print(f"{self.name}: loaded in {time.monotonic() - began:.1f} s", flush=True)
             changed.set()
         self.used = time.monotonic()
-
-    def other(self, *_):
-        return False
 
     def end(self, why=None):
         with self.lock:
@@ -272,56 +264,7 @@ class Ears(Model):
         return {**said, "text": right(said["text"], names, heard)}
 
 
-class Voice(Model):
-    name = "small voice"
-    voice = port = None
-
-    def other(self, voice):
-        return voice != self.voice
-
-    def launch(self, voice):
-        with socket.socket() as free:
-            free.bind(("127.0.0.1", 0))
-            self.port = free.getsockname()[1]
-        self.voice = voice
-        self.child = subprocess.Popen([os.path.join(SMALL, "pocket-tts"), "serve", "--config", "config.yaml", "--host", "127.0.0.1", "--port", str(self.port), "--default-voice", voice],
-                                      cwd=SMALL, stdout=subprocess.DEVNULL, env={**os.environ, "HF_HUB_OFFLINE": "1", "RAYON_NUM_THREADS": THREADS, "OMP_NUM_THREADS": THREADS})
-        until = time.monotonic() + LOAD
-        while time.monotonic() < until and self.loaded:
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/health", timeout=2):
-                    return
-            except OSError:
-                time.sleep(0.03)
-        self.end()
-        raise RuntimeError("the small voice did not start")
-
-    def say(self, text, voices):
-        """In the first of these voices that works."""
-        with self.lock:
-            for voice in voices:
-                try:
-                    self.start(voice)
-                    ask = urllib.request.Request(f"http://127.0.0.1:{self.port}/tts", urllib.parse.urlencode({"text": text}).encode())
-                    with urllib.request.urlopen(ask, timeout=120) as answer:
-                        wav = answer.read()
-                    self.used, self.served = time.monotonic(), True
-                    return whole(wav)
-                except (OSError, RuntimeError, ValueError) as error:
-                    print(f"small voice {os.path.basename(voice)}: {error}", flush=True)
-                    self.end()
-        raise RuntimeError("no small voice works")
-
-
-def whole(wav):
-    """A WAV that was sent as it was made, with its real length."""
-    at = wav.find(b"data", 12)
-    if wav[:4] != b"RIFF" or at < 0 or len(wav) <= at + 8:
-        raise ValueError("no sound came back")
-    return wav[:4] + struct.pack("<I", len(wav) - 8) + wav[8:at + 4] + struct.pack("<I", len(wav) - at - 8) + wav[at + 8:]
-
-
-listening, speaking = Ears(), Voice()
+listening = Ears()
 # Who is talking now, and until when that is believed.
 holds = {}
 changed = threading.Event()
@@ -344,26 +287,25 @@ def short():
 def watch():
     """Ends what nobody uses. Asleep while nothing is loaded."""
     while True:
-        if not (listening.loaded or speaking.loaded):
+        if not listening.loaded:
             changed.wait()
         changed.clear()
         time.sleep(LOOK)
-        for model in (speaking, listening):
-            # At work, or loading: next time.
-            if not model.loaded or not model.lock.acquire(blocking=False):
+        # At work, or loading: next time.
+        if not listening.loaded or not listening.lock.acquire(blocking=False):
+            continue
+        try:
+            if held():
                 continue
-            try:
-                if model is listening and held():
-                    continue
-                if time.monotonic() - model.used >= IDLE:
-                    model.end(f"not used for {IDLE:.0f} s")
-                # One that was just loaded gets to do what it was loaded for.
-                elif short() and (model.served or time.monotonic() - model.used > 30):
-                    model.end("this machine is short of memory")
-            except (OSError, KeyError, ValueError) as error:
-                print(f"could not look at the memory: {error}", flush=True)
-            finally:
-                model.lock.release()
+            if time.monotonic() - listening.used >= IDLE:
+                listening.end(f"not used for {IDLE:.0f} s")
+            # One that was just loaded gets to do what it was loaded for.
+            elif short() and (listening.served or time.monotonic() - listening.used > 30):
+                listening.end("this machine is short of memory")
+        except (OSError, KeyError, ValueError) as error:
+            print(f"could not look at the memory: {error}", flush=True)
+        finally:
+            listening.lock.release()
 
 
 def wake():
@@ -383,14 +325,6 @@ def let_go():
             listening.end("nobody talked")
 
 
-def voices(ask):
-    """The copy asked for, else the plain voice named, else any plain one."""
-    copy, name = ask.get("voice"), ask.get("plain")
-    ours = sorted(glob.glob(os.path.join(SMALL, "voices", "*.safetensors")))
-    first = [copy] if isinstance(copy, str) and copy.endswith(".safetensors") and os.path.isfile(copy) else []
-    return first + ([v for v in ours if os.path.basename(v) == f"{name}.safetensors"] or ours[:1])
-
-
 class Handler(BaseHTTPRequestHandler):
     timeout = 30  # A client that stops sending gives its thread back.
 
@@ -406,8 +340,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/health":
             return self.answer(404, {"error": "not found"})
         there = bool(os.environ.get("LISTEN_EARS")) or os.path.isfile(os.path.join(EARS, "encoder.int8.onnx"))
-        self.answer(200 if there else 503, {"status": "ok" if there else "the model is not here: run the installer again", "model": "Parakeet on the CPU", "ears": listening.state(),
-                                            "voice": {"installed": os.path.exists(os.path.join(SMALL, "pocket-tts")), **speaking.state()}})
+        self.answer(200 if there else 503, {"status": "ok" if there else "the model is not here: run the installer again", "model": "Parakeet on the CPU", "ears": listening.state()})
 
     def do_POST(self):
         # A page whose name now points here (DNS rebinding) is its own origin to the browser, but still sends its name.
@@ -421,7 +354,7 @@ class Handler(BaseHTTPRequestHandler):
             if not size:
                 return self.answer(413, {"error": "1 byte to 25 MB of audio"})
             return self.transcribe(self.rfile.read(size), who)
-        if self.path not in ("/wake", "/done", "/speak", "/names", "/free") or not self.headers.get("x-voice"):
+        if self.path not in ("/wake", "/done", "/names", "/free") or not self.headers.get("x-voice"):
             return self.answer(404, {"error": "POST audio to /transcribe"})
         body = self.rfile.read(size)
         if self.path == "/wake":
@@ -431,14 +364,10 @@ class Handler(BaseHTTPRequestHandler):
             holds.pop(who, None)
             threading.Thread(target=let_go, daemon=True).start()
         elif self.path == "/free":
-            for model in (listening, speaking):
-                model.end("asked to")
+            listening.end("asked to")
         else:
             try:
-                ask = json.loads(body)
-                if self.path == "/speak":
-                    return self.answer(200, speaking.say(str(ask["text"]), voices(ask)), "audio/wav")
-                self.names(who, ask)
+                self.names(who, json.loads(body))
             except (ValueError, KeyError, TypeError, AttributeError) as error:
                 return self.answer(400, {"error": str(error)})
             except (OSError, RuntimeError) as error:
@@ -479,9 +408,8 @@ def main():
     threading.Thread(target=watch, daemon=True).start()
 
     def stop(*_):
-        for model in (listening, speaking):
-            if model.child:
-                model.child.kill()
+        if listening.child:
+            listening.child.kill()
         os._exit(0)
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
