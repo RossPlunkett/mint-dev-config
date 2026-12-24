@@ -118,7 +118,7 @@ case "${1:-toggle}" in
     meant) if recording; then quiet; fi ;;
     free) if recording; then : >"$free"; desk let-through; sound on; say '🎤 Listening. Tap the key twice when done; three times, or 6 or 8 twice, to send it.' 600000; fi ;;
     # Before the words are written down, so that the office knows by the time they arrive.
-    stop | send) if recording; then if [[ -n "${2:-}" ]]; then printf '%s\n' "$2" >"$dir/answers"; fi; stop "$1"; fi ;;
+    stop | send) if recording; then if [[ -n "${2:-}" ]]; then printf '%s\n' "$2" >"$dir/answers" || true; fi; stop "$1"; fi ;;
     # A short tap: nothing was said. Whoever speaks to you just then stops for good (they look at this file).
     cancel) : >"$dir/tapped"; if recording; then finish; rm -f "$wav"; tell done; say 'Dropped'; fi ;;
     unload) curl -fsS --max-time 60 -X POST -H 'x-voice: 1' -H 'content-length: 0' "$listen/free" >/dev/null || { printf 'voice-type: the listening service does not run, or is from before Parakeet\n' >&2; exit 1; } ;;

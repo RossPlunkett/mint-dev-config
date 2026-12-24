@@ -128,7 +128,7 @@ class Keys:
         # down: the key held, since when. tapped: the key of a first tap, whose recording goes on in case of a second.
         # free: recording without a key held, until taps end it: ends is their key, when the first was pressed, how many.
         down = tapped = ends = None
-        began = None  # The key of the recording that goes on.
+        began = None  # The key pressed last: the one that ends a recording says how the answer sounds.
         free = second = False
         until = longest = ended = None
         while True:
