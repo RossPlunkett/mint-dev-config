@@ -127,6 +127,15 @@ HOME="$work/always-on" PATH="$stubs:$PATH" "$ROOT/scripts/install-battery-warn.s
 [[ ! -e "$work/always-on/.config/systemd/user/battery-warn.timer" ]] || fail 'battery-warn timer not removed'
 pass 'battery-warn thresholds, re-arm and installer'
 
+# One desk: installed, enabled and started; --disable takes it away again.
+HOME="$work/always-on" PATH="$stubs:$PATH" "$ROOT/scripts/install-one-desk.sh" >/dev/null
+[[ "$(readlink -f "$work/always-on/.local/bin/one-desk")" == "$ROOT/dotfiles/local-bin/one-desk" ]] || fail 'one-desk not linked'
+cmp "$ROOT/dotfiles/systemd/one-desk.service" "$work/always-on/.config/systemd/user/one-desk.service" || fail 'one-desk unit not installed'
+grep -q 'enable one-desk.service' "$calls" && grep -q 'restart one-desk.service' "$calls" || fail 'one-desk not enabled and restarted'
+HOME="$work/always-on" PATH="$stubs:$PATH" "$ROOT/scripts/install-one-desk.sh" --disable >/dev/null
+[[ ! -e "$work/always-on/.config/systemd/user/one-desk.service" ]] && grep -q 'disable --now one-desk.service' "$calls" || fail 'one-desk not taken away'
+pass 'one desk installer'
+
 # The audio script must touch only the group and GRUB drop-in, undo them, and take the old full-speed unit away.
 # sudo is a stand-in: it changes files below $work and only notes every other call.
 calls="$work/audio-calls" audio_stubs="$work/audio-stubs" unit="$work/cpu-performance.service" cpu="$work/cpu"
