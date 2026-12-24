@@ -301,7 +301,12 @@ if AGENT_OFFICE_REPO="$work/origin" "$prog" update --anyway >/dev/null 2>&1; the
 [[ "$("$prog" status)" != *'you stopped it'* ]] || fail 'after a failed update status says the person stopped the office'
 login >/dev/null
 [[ "$(on)" == "$unit "* ]] || fail "after a failed update and a login there run: $(on)"
-"$prog" stop >/dev/null; stub npm ''
+# But who stops it while an update builds has stopped it.
+stub npm '"$WORK/bin/office" stop'
+update
+[[ -z "$(on)" && "$("$prog" status)" == *'you stopped it'* ]] || fail "a stop while the update builds is forgotten: $(on) $("$prog" status)"
+stub npm ''
+pass 'an update that fails leaves the office to the next login, and a stop while it builds stays a stop'
 
 # The office's skills reach the person's own sessions: linked, passed on to Claude Code, gone with the office. What is the
 # person's stays, folder or link.

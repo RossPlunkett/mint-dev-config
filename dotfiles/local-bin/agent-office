@@ -236,7 +236,9 @@ AT_BOOT=0
 # A start nobody typed (the computer's or a login's) waits for a slow disk as long as the office is loading.
 PATIENT=0
 this_boot() { cat /proc/sys/kernel/random/boot_id; }
-stopped_here() { [[ -f "$STOPPED" && "$(cat "$STOPPED")" == "$(this_boot)" ]]; }
+stopped_here() { [[ -f "$STOPPED" && "$(head -n 1 "$STOPPED")" == "$(this_boot)" ]]; }
+# By an update, which starts it again. A stop typed meanwhile takes this mark away.
+stopped_by_update() { [[ "$(tail -n 1 "$STOPPED" 2>/dev/null)" == update ]]; }
 lingers() { [[ "$(loginctl show-user "$(id -un)" --property=Linger --value 2>/dev/null)" == yes ]]; }
 
 startup_on() {
@@ -479,8 +481,8 @@ cmd_update() {
     # One started before AGENT_OFFICE_PTY_SCOPE has its terminals in its own unit.
     "$SCRIPTS/spare-terminals.py" "$UNIT" "agent-office-ptys-${MACHINE}_before-$(date +%s).scope" \
       || die "nothing was changed: the agents' terminals could not be kept apart from the office (see above). To update without them: agent-office stop, then agent-office update, then agent-office start"
+    trap '! stopped_by_update || rm -f "$STOPPED"' EXIT
     cmd_stop keep
-    trap 'rm -f "$STOPPED"' EXIT
   fi
   # A clone on another branch (an older install on main) moves to this one; it must only move forward.
   if [[ "$(git -C "$INSTALL" branch --show-current)" != "$BRANCH" ]]; then
@@ -497,8 +499,9 @@ cmd_update() {
   # The number pad's program, if it runs, goes on with the new version.
   systemctl --user try-restart agent-office-voice-keys.service 2>/dev/null || true
   say "updated to $(git -C "$INSTALL" log -1 --format='%h %s')"
-  if ((was_running)); then cmd_start; trap - EXIT; else say "the office was not running; start it with agent-office start"; fi
-  # From here on a stop is somebody's own again, also while this waits for a password.
+  if ((!was_running)); then say "the office was not running; start it with agent-office start"
+  elif stopped_here && ! stopped_by_update; then say "the office was stopped meanwhile; start it with agent-office start"
+  else cmd_start; fi
   # Last, because they may ask for the computer's password: terminals no office comes back for end after half an hour.
   startup_default
   install_tools || say "worker tools not complete (they need sudo): run agent-office install in a terminal"
@@ -601,7 +604,7 @@ cmd_stop() {
   need_machine
   local pids keep="${1:-}"
   mkdir -p "$STATE"
-  this_boot >"$STOPPED"
+  { this_boot; [[ "$keep" != keep ]] || echo update; } >"$STOPPED"
   # Where it only waits to start, that is what stops.
   systemctl --user stop "$STARTUP" 2>/dev/null || true
   if ! running; then
