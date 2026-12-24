@@ -8,7 +8,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 PROGRAM = str(ROOT / "dotfiles/local-bin/one-desk")
 
 PACTL = r'''#!/usr/bin/python3
-import json, os, sys, time
+import fcntl, json, os, sys, time
 here = os.environ["STAND_IN"]
 def read():
     with open(here + "/sinks.json") as f:
@@ -21,6 +21,8 @@ elif args[-2:] == ["list", "sources"]:
 elif args[-2:] == ["list", "source-outputs"]:
     print(open(here + "/recorders").read() if os.path.exists(here + "/recorders") else "[]")
 elif args[0] == "set-sink-mute":
+    lock = open(here + "/lock", "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)   # several run at once, and PipeWire loses none of them
     sinks = read()
     for s in sinks:
         if s["name"] == args[1]:
@@ -194,10 +196,18 @@ def tests(a, b):
     time.sleep(0.2)
     a.run("done", "me")
     check(a.muted() == OPEN, f"what is there does not come back: {a.muted()}")
-    check("muted 2," in a.status(), f"what was unplugged is forgotten: {a.status()}")
+    until("what was unplugged is forgotten, or what came back is not", lambda: "muted 2," in a.status())
     a.sinks([(0, "card", "headphones", True), (1, "hdmi", "", True), (3, "usb", "out", True)], "new")   # WirePlumber remembers
     until("a device that comes back stays silent", lambda: a.muted() == {"card": False, "hdmi": True, "usb": False})
     until("still written down", lambda: "muted" not in a.status())
+    a.run("talking", "me")
+    a.sinks([(0, "card", "speaker", False), (1, "hdmi", "", True), (3, "usb", "out", True)])
+    until("the speaker is not muted as the headphones go", lambda: a.muted()["card"] is True)
+    a.run("done", "me")
+    a.sinks([(0, "card", "headphones", False), (1, "hdmi", "", True), (3, "usb", "out", False)])   # back in, and WirePlumber remembers a moment later
+    time.sleep(0.3)
+    a.sinks([(0, "card", "headphones", True), (1, "hdmi", "", True), (3, "usb", "out", False)])
+    until("headphones that come back stay silent", lambda: a.muted()["card"] is False)
     a.sinks([("card", "speaker", False), ("hdmi", "", True)])
     print("ok - outputs that appear are muted, unplugged ones come back with sound")
 

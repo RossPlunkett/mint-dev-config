@@ -98,7 +98,8 @@ def serve():
 
 BEAT = 1.0     # a talker with --while says so again to the other machines
 ALIVE = 4.0    # without a sign of life for this long, a talker is done
-FRESH = 2.0    # an output this new may still get its remembered mute from WirePlumber
+LONGEST = 660.0  # and one with --while after this long: a recorder that nobody ends keeps nothing quiet for good
+FRESH = 2.0    # an output this new, or this short on its port, may still get its remembered mute from WirePlumber
 TALKERS = 32
 METERS = ("cava", "pavucontrol")  # they listen to an output to draw it, and record nothing
 MPRIS = "org.mpris.MediaPlayer2"
@@ -116,7 +117,7 @@ class Desk:
         self.through = 0.0
         self.held = {}      # output index -> the port it is muted on in this quiet spell
         self.his = set()    # (output, port) the person opened himself while quiet
-        self.since = {}     # output index -> when it was first seen
+        self.since = {}     # (output index, port) -> when it was first seen on it
         self.paused_at = 0.0
         self.resumed = {}   # player -> when it was told to go on
         self.bus = None
@@ -227,7 +228,7 @@ class Desk:
         if not self.talkers:
             self.recording = False  # looked at anew
         self.forget(key)
-        self.talkers[key] = [float("inf") if pidfd is not None else self.time.monotonic() + ALIVE, pidfd]
+        self.talkers[key] = [self.time.monotonic() + (ALIVE if pidfd is None else LONGEST), pidfd]
         if pidfd is not None:
             self.sel.register(pidfd, self.selectors.EVENT_READ, lambda _, key=key: self.gone(key))
 
@@ -296,16 +297,19 @@ class Desk:
     # ---- quiet ----
 
     def save(self):
-        """Before every change: after a crash, this is what is put back."""
+        """Before every change: after a crash, this is what is put back. A full disk holds up neither quiet nor sound."""
         now = self.json.dumps({"boot": self.boot, "sinks": sorted(self.sinks), "players": sorted(self.players)})
         if now == self.saved:
             return
-        with open(self.file + ".new", "w") as f:
-            f.write(now)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(self.file + ".new", self.file)
-        self.saved = now
+        try:
+            with open(self.file + ".new", "w") as f:
+                f.write(now)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(self.file + ".new", self.file)
+            self.saved = now
+        except OSError as e:
+            print(f"one-desk: {e}", file=sys.stderr)
 
     def pactl(self, *calls):
         """What each of these pactl calls says, None for one that fails. All at once: each takes a few milliseconds."""
@@ -356,9 +360,9 @@ class Desk:
         except (KeyError, TypeError):
             return None
         now = self.time.monotonic()
-        self.since = {i: self.since.get(i, now) for i, *_ in found}
-        self.held = {i: p for i, p in self.held.items() if i in self.since}
-        return [(i, name, port, muted, now - self.since[i] < FRESH) for i, name, port, muted in found]
+        self.since = {(i, port): self.since.get((i, port), now) for i, _, port, _ in found}
+        self.held = {i: p for i, p in self.held.items() if any(i == at for at, _ in self.since)}
+        return [(i, name, port, muted, now - self.since[i, port] < FRESH) for i, name, port, muted in found]
 
     def mute_outputs(self, found):
         """Every output that isn't quiet yet, except one the person opened himself."""
@@ -550,7 +554,7 @@ class Desk:
                 if self.quiet and now - self.paused_at > 1:
                     self.started_again()
                 # A new output, watched until WirePlumber has had its say.
-                if not self.quiet and self.sinks and any(now - t < FRESH + 1 for t in self.since.values()):
+                if not self.quiet and self.sinks and any(now - t < FRESH + 2 for t in self.since.values()):
                     self.apply()
         for address, who in list(self.talkers):
             if not address:
