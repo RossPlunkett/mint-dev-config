@@ -101,11 +101,15 @@ efforts = ["low", "medium", "high", "xhigh", "max"]
 if not shown or effort not in efforts: out("unknown the picker shows no effort to set to " + effort)
 out("session" if shown == effort else "right" if efforts.index(shown) < efforts.index(effort) else "left")'
 }
-# Waits for a screen that is not $1 and says something known; the last word seen when the time is up.
+# Waits for a screen that is not $1 and says something known; the last word seen when the time is up. "Set model to" of an
+# earlier change may still stand there: it counts only after the key that sets it ($2), and when no question comes after it.
 next_step() {
   local s= i
   for i in $(seq 1 20); do
     sleep 0.3; s=$(step "$name" "$other" "$effort")
+    if [ "$s" = done ]; then
+      [ -n "${2:-}" ] && sleep 0.6 && [ "$(step "$name" "$other" "$effort")" = done ] || { s=closed; continue; }
+    fi
     [ "$(look)" != "$1" ] && case "$s" in closed|unknown*) ;; *) break ;; esac
   done
   echo "$s"
@@ -114,7 +118,7 @@ next_step() {
 # after it (that would save it as the default for every session). Sets $note when the session should say something.
 note=
 change_model() {
-  local found name other effort s before why= i
+  local found name other effort s before sent why= i
   found=$(models) || { say "the office does not say the orchestrator's models, model left as it is"; return; }
   IFS='|' read -r name other effort <<<"$found"
   [ "$name" != "$other" ] || { say "one model for both, $name: nothing to change"; return; }
@@ -122,13 +126,13 @@ change_model() {
   before=$(look); type_ /model
   s=$(next_step "$before")
   for i in $(seq 1 30); do
-    before=$(look)
+    before=$(look) sent=
     case "$s" in
       up) key $'\e[A' ;; down) key $'\e[B' ;; left) key $'\e[D' ;; right) key $'\e[C' ;;
-      enter) key $'\r' ;; session) key s ;;
+      enter) key $'\r'; sent=1 ;; session) key s; sent=1 ;;
       *) break ;;
     esac
-    s=$(next_step "$before")
+    s=$(next_step "$before" "$sent")
     [ "$(look)" != "$before" ] || { why="the picker did not take the keys"; break; }
   done
   case "$s" in

@@ -32,6 +32,7 @@ import json, os, sys
 f = os.environ["T"] + "/term.json"; t = json.load(open(f))
 rows, efforts = ["Default (recommended)  Opus 5.6 with 1M context", "Sonnet                 Sonnet 5.6", "Opus                   Opus 5.6", "Haiku                  Haiku 5.5"], ["low", "medium", "high"]
 if sys.argv[1] == "capture-pane":
+    if t["open"] and t["late"]: t["late"] -= 1; json.dump(t, open(f, "w")); t["open"] = False
     if t["open"]:
         print(" Select model")
         for i, r in enumerate(rows): print(" %s %d. %s%s" % ("❯" if i == t["at"] else " ", i + 1, r, " ✔" if i == t["on"] else ""))
@@ -57,13 +58,15 @@ cat "$T/rows"
 SH
 chmod +x "$tmp/bin"/*
 rows() { echo "{\"orchestrator\":[{\"office\":\"a\",\"here\":true,\"working\":{\"model\":\"claude/claude-$1\",\"effort\":\"medium\"},\"person\":{\"model\":\"claude/claude-opus-5-6\",\"effort\":\"medium\"}}]}" >"$tmp/rows"; }
-on() { printf '{"open":false,"at":0,"on":%s,"effort":"high","line":"","said":"","keys":[],"foot":"%s"}' "$1" "${2:-s to use this session only}" >"$tmp/term.json"; }
+on() { printf '{"open":false,"at":0,"on":%s,"effort":"high","line":"","said":"%s","keys":[],"foot":"%s","late":%s}' "$1" "${3:-}" "${2:-s to use this session only}" "${4:-0}" >"$tmp/term.json"; }
 now() { python3 -c 'import json, os; t = json.load(open(os.environ["T"] + "/term.json")); print(t["on"], t["effort"], t["open"], repr(t["line"]), len(t["keys"]))'; }
 rows sonnet-5-6
 on 2; "$run" --model working >"$tmp/said" || no "down: $(cat "$tmp/said")"
 [[ "$(now)" == "1 medium False '' "* ]] || no "Sonnet, medium, for this session: $(now)"
 "$run" --model person >"$tmp/said" || no "up: $(cat "$tmp/said")"
 [[ "$(now)" == "2 medium False '' "* ]] || no "Opus, not its 1M row: $(now)"
+on 1 '' 'Set model to Opus 5.6 for this session only' 3; "$run" --model person >"$tmp/said" || no "a slow picker: $(cat "$tmp/said")"
+[[ "$(now)" == "2 medium False '' "* ]] || no "the words of an earlier change are not taken for this one: $(now)"
 on 3; "$run" --model working >"$tmp/said" || no "a third model: $(cat "$tmp/said")"
 [[ "$(now)" == "3 high False '' "* ]] || no "somebody's model stays: $(now)"
 on 2 'Enter to set as default'; if "$run" --model working >"$tmp/said"; then no 'a picker without "this session only"'; fi
