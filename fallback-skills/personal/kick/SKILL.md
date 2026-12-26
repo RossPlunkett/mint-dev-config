@@ -39,10 +39,11 @@ Write the text to a new file in the system's temporary folder, outside the repos
 <The one thing to do first, then the rest in order. Any decision that waits for the person.>
 
 ## Skills to use
-<Names, and what for.>
+<First, marked "load before any other work": the development skill of every project the next steps touch, with the flags for the parts they need, such as `rofdev --mathieu-lattice`, `officedev --server` or `nativedriftdev --render`. Then the others. Names, and what for.>
 ```
 
 - Point at files, cards and commits; don't copy them. Leave out a section that would be empty.
+- Always name the development skills: the next session doesn't know the projects. A repository's own is in its `cli-skills/`, or named in its `AGENTS.md` or `CLAUDE.md`. Name one for each project touched, not only for the repository the kick is saved in.
 - The repository may be public. Never write a password, key, token, private address or personal detail, nor a file name that gives one away. Write the home folder as `~`. Say where a secret is kept, never what it is.
 
 ## 3. Save
