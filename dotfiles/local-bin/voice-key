@@ -27,8 +27,6 @@ TWICE = 0.3
 TAPS = 0.5
 # A key still down this long (s) is no tap: the recording is meant, and voice-type has your computers go quiet.
 MEANT = 0.2
-# A recording nobody ends is written down after this long (s), and not sent.
-LONGEST = 600
 # `num-lock keep`: a keyboard plugged in may put Num Lock off, and then no key of the number pad talks. Looked at every
 # LOOK seconds; one that Super+N switched off stays off.
 KEEP = os.path.expanduser('~/.config/mint-dev-config/num-lock-keep')
@@ -130,13 +128,11 @@ class Keys:
         down = tapped = ends = None
         began = None  # The key pressed last: the one that ends a recording says how the answer sounds.
         free = second = False
-        until = longest = ended = None
+        until = ended = None
         while True:
             got = self.next(until)
             if free:
-                if got is None and time.monotonic() >= longest:
-                    what = 'stop'  # A recording nobody ended.
-                elif got is None:
+                if got is None:
                     # Half a second after the first tap: one was a slip, two end it; a second still held sends.
                     what = None if ends[2] < 2 else 'send' if down else 'stop'
                     ends = None
@@ -163,7 +159,7 @@ class Keys:
                     free, ends, until, ended = False, None, None, time.monotonic()
                     down, tapped = ('over', down[0]) if down else None, None
                 else:
-                    until = longest
+                    until = None  # It goes on for as long as they talk: only a key ends it.
                 continue
             if got is None:
                 if down is not None:
@@ -192,8 +188,7 @@ class Keys:
                     self.say(self.have[1].get(code, 'stop'), code)
                 elif second:
                     self.say('free')
-                    free, longest = True, time.monotonic() + LONGEST
-                    until = longest
+                    free = True
                 else:
                     tapped, until = code, time.monotonic() + TWICE
                 down, second = None, False

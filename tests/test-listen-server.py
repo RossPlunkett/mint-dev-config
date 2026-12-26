@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """voice/listen-server.py with a stand-in for its model: what loads it, what ends it, and what it puts right."""
+import concurrent.futures
 import importlib.util
 import json
 import os
 import pathlib
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -29,7 +31,12 @@ def answer(b):
 answer({"ready": True})
 while head := sys.stdin.buffer.read(8):
     n, size = struct.unpack(">II", head)
-    names, audio = sys.stdin.buffer.read(n), sys.stdin.buffer.read(size).decode()
+    names, audio = sys.stdin.buffer.read(n), sys.stdin.buffer.read(size)
+    if audio[:4] == b"RIFF":
+        # A piece of a long one: how loud it begins says which.
+        open(os.environ["LISTEN_HOME"] + "/pieces", "a").write("piece\\n")
+        time.sleep(0.4); answer({"text": f"p{struct.unpack('<h', audio[44:46])[0] // 1000}", "seconds": 1, "peaks": None}); continue
+    audio = audio.decode()
     if audio == "die once" and not os.path.exists(os.environ["LISTEN_HOME"] + "/died"):
         open(os.environ["LISTEN_HOME"] + "/died", "w"); sys.exit(1)
     answer({"error": "no sound in it"} if audio == "noise" else {"text": audio, "seconds": 1, "peaks": None})
@@ -115,6 +122,39 @@ class Service(unittest.TestCase):
         self.memory(100)
         self.assertEqual(self.ask("/transcribe", b"words", content_type="audio/wav")["text"], "words", "still written down")
         self.until(lambda: not self.loaded(), 12)
+
+    def test_a_long_one(self):
+        """Cut where it is quiet, its pieces remembered, a short one in between, and left once nobody waits."""
+        self.start(idle=60)
+        second = lambda loud: struct.pack("<h", loud) * server.RATE
+        # 25 s of talk, then a quiet second, four times: 104 s.
+        talk = lambda n: server.sheet(b"".join(second(1000 * (i + 1)) * 25 + second(0) for i in range(n)))
+        pieces = lambda: len((self.home / "pieces").read_text().splitlines()) if (self.home / "pieces").exists() else 0
+        sound = {"content_type": "audio/wav", "x_for": "office"}
+        self.ask("/transcribe", talk(2), **sound, x_more="1")
+        before = pieces()
+        whole = self.ask("/transcribe", talk(4), **sound)
+        self.assertEqual((whole["seconds"], len(whole["peaks"])), (104, server.PEAKS))
+        self.assertEqual(pieces() - before, 3, "the piece already written down is not done again")
+        before = pieces()
+        self.assertEqual(self.ask("/transcribe", talk(4), **sound)["text"], whole["text"])
+        self.assertEqual(pieces(), before, "asked again it is remembered")
+        # A program that gives up: the rest of it is left, and the queue is free.
+        other = server.sheet(b"".join(second(9000 + 100 * i) * 26 for i in range(12)))
+        with self.assertRaises(OSError):
+            urllib.request.urlopen(urllib.request.Request(self.url + "/transcribe", other, {"content-type": "audio/wav"}), timeout=1.5)
+        began = time.monotonic()
+        self.assertEqual(self.ask("/transcribe", b"short", content_type="audio/wav")["text"], "short")
+        self.assertLess(time.monotonic() - began, 1.5)
+        done = pieces()
+        time.sleep(1.5)
+        self.assertLessEqual(pieces(), done + 1, "nobody waits for it, and it goes on")
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            long = pool.submit(self.ask, "/transcribe", other, **sound)
+            time.sleep(0.6)
+            self.ask("/transcribe", b"short", content_type="audio/wav")
+            self.assertFalse(long.done(), "a short one waits for a long one")
+            self.assertEqual(long.result()["seconds"], 312)
 
     def test_no_web_page(self):
         self.start(idle=60)

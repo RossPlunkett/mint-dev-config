@@ -10,13 +10,21 @@ the office's crew. This process holds no model: it is a process of its own, star
   POST /transcribe  any audio -> {"text", "seconds", "peaks"}
   POST /names       {"from", "names": ["Drift Native"], "heard": [["Dana", "Data"]]}: words to know
   POST /free        the model out of memory, now
+A long recording is written down in pieces, cut where it is quiet, and the words of each piece are remembered for a while
+(never its sound). So one asked for again and again while somebody talks (`x-more`), or once more after a program gave up,
+costs only what is new; between two pieces a short recording gets its turn; and one nobody waits for any more is left.
 `x-for` says who asks (voice-type, an office). All but /transcribe need the header `x-voice`, which no web page may send here.
 """
+import array
+import collections
 import glob
+import hashlib
 import json
 import os
 import re
+import select
 import signal
+import socket
 import struct
 import subprocess
 import sys
@@ -29,7 +37,9 @@ HOME = os.environ.get("LISTEN_HOME") or os.path.dirname(os.path.realpath(__file_
 EARS, WORDS = (os.path.join(HOME, d) for d in ("ears", "words"))
 PEAKS = 44
 RATE = 16000
-MAX_BYTES = 25 * 1024 * 1024
+# Smaller than this it can't be longer than one piece, or hardly: it goes to the model as it came.
+SMALL_BYTES = 60_000
+PIECES_KEPT = 5000
 THREADS = str(min(4, os.cpu_count() or 1))
 IDLE = float(os.environ.get("LISTEN_IDLE", "300"))
 # A recording whose program died holds the model this long (s); voice-key ends one after 600.
@@ -43,7 +53,7 @@ LOAD = 120
 def decode(audio):
     """Any recording as 16 kHz mono samples."""
     import numpy
-    done = subprocess.run(["ffmpeg", "-v", "error", "-i", "pipe:0", "-t", "3600", "-f", "f32le", "-ac", "1", "-ar", str(RATE), "pipe:1"], input=audio, capture_output=True, timeout=60)
+    done = subprocess.run(["ffmpeg", "-v", "error", "-i", "pipe:0", "-f", "f32le", "-ac", "1", "-ar", str(RATE), "pipe:1"], input=audio, capture_output=True, timeout=300)
     if done.returncode or not done.stdout:
         raise ValueError(done.stderr.decode(errors="replace").strip()[-300:] or "no sound in it")
     return numpy.frombuffer(done.stdout, numpy.float32)
@@ -174,6 +184,47 @@ def right(text, names, heard):
     return text
 
 
+# ---- a long recording ------------------------------------------------------------------------------------------
+
+def samples(audio):
+    """What is longer than one piece, as 16-bit samples; None for anything else, which the model's process reads itself."""
+    if len(audio) < SMALL_BYTES:
+        return None
+    done = subprocess.run(["ffmpeg", "-v", "error", "-i", "pipe:0", "-f", "s16le", "-ac", "1", "-ar", str(RATE), "pipe:1"], input=audio, capture_output=True)
+    if done.returncode or len(done.stdout) <= 30 * RATE * 2:
+        return None
+    sound = array.array("h")
+    sound.frombytes(done.stdout[:len(done.stdout) // 2 * 2])
+    return sound
+
+
+def cuts(sound):
+    """Where it is cut: as `pieces` does, by what came before alone, so that more of the same recording has the same ones."""
+    step, at, ends = RATE // 5, 0, []
+    while len(sound) - at > 30 * RATE:
+        quiet = min(range(at + 20 * RATE, at + 30 * RATE, step), key=lambda i: sum(v * v for v in sound[i:i + step:4]))
+        ends.append((at, quiet + step // 2))
+        at = quiet + step // 2
+    return [*ends, (at, len(sound))]
+
+
+def sheet(pcm):
+    """Samples as a sound file."""
+    return b"RIFF" + struct.pack("<I", 36 + len(pcm)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, RATE, RATE * 2, 2, 16) + b"data" + struct.pack("<I", len(pcm)) + pcm
+
+
+def shape(sound):
+    """`peaks`, without numpy."""
+    size = len(sound)
+    loud = [max(map(abs, sound[size * i // PEAKS:size * (i + 1) // PEAKS:16])) for i in range(PEAKS)]
+    top = max(loud)
+    return [max(4, round(v / top * 100)) if top else 4 for v in loud]
+
+
+class Gone(Exception):
+    """Nobody waits for the answer any more."""
+
+
 # ---- the model, a process ---------------------------------------------------------------------------------------
 
 class Model:
@@ -242,10 +293,54 @@ class Ears(Model):
             raise RuntimeError("the model's process ended")
         return json.loads(self.child.stdout.read(struct.unpack(">I", head)[0]))
 
-    def hear(self, audio):
+    def __init__(self):
+        super().__init__()
+        self.short = 0  # How many short recordings wait for their turn.
+        self.count = threading.Lock()
+        self.words = collections.OrderedDict()
+
+    def hear(self, audio, there=lambda: None):
+        """`there` raises Gone once nobody waits for it."""
         names, heard = known()
         hot = "/".join(names).encode()
+        sound = samples(audio)
+        if sound is None:
+            with self.count:
+                self.short += 1
+            try:
+                said = self.one(hot, audio, there)
+            finally:
+                with self.count:
+                    self.short -= 1
+        else:
+            parts = []
+            for begin, end in cuts(sound):
+                pcm = sound[begin:max(end, begin + RATE // 2)].tobytes()
+                key = hashlib.sha256(hot + b"\0" + pcm).digest()
+                words = self.words.get(key)
+                if words is None:
+                    while self.short:
+                        there()
+                        time.sleep(0.02)
+                    words = self.one(hot, sheet(pcm), there, key)["text"]
+                    self.keep(key, words)
+                parts.append(words)
+            said = {"text": " ".join(filter(None, parts)), "seconds": round(len(sound) / RATE, 2), "peaks": shape(sound)}
+        return {**said, "text": right(said["text"], names, heard)}
+
+    def keep(self, key, said):
+        with self.count:
+            self.words[key] = said
+            while len(self.words) > PIECES_KEPT:
+                self.words.popitem(last=False)
+
+    def one(self, hot, audio, there, key=None):
+        """What the model makes of one recording, or one piece of one."""
         with self.lock:
+            there()
+            # Another request had the same piece while this one waited.
+            if (words := self.words.get(key)) is not None:
+                return {"text": words}
             # Killed for its memory in the middle of it: once more.
             for last in (False, True):
                 try:
@@ -261,7 +356,7 @@ class Ears(Model):
             self.used, self.served = time.monotonic(), True
         if "error" in said:
             raise ValueError(said["error"])
-        return {**said, "text": right(said["text"], names, heard)}
+        return said
 
 
 listening = Ears()
@@ -347,12 +442,10 @@ class Handler(BaseHTTPRequestHandler):
         if (self.headers.get("host") or "").rsplit(":", 1)[0] not in ("127.0.0.1", "localhost"):
             return self.answer(403, {"error": "for this machine only"})
         size, who = int(self.headers.get("content-length") or 0), (self.headers.get("x-for") or "somebody")[:80]
-        if size > MAX_BYTES:
-            return self.answer(413, {"error": "25 MB at most"})
         # A web page can't send this content type here, or `x-voice`, without asking first, and is never told yes.
         if self.path == "/transcribe" and (self.headers.get("content-type") or "").startswith("audio/"):
             if not size:
-                return self.answer(413, {"error": "1 byte to 25 MB of audio"})
+                return self.answer(413, {"error": "no audio"})
             return self.transcribe(self.rfile.read(size), who)
         if self.path not in ("/wake", "/done", "/names", "/free") or not self.headers.get("x-voice"):
             return self.answer(404, {"error": "POST audio to /transcribe"})
@@ -377,9 +470,16 @@ class Handler(BaseHTTPRequestHandler):
     def transcribe(self, audio, who):
         # Waiting for the model counts as talking: a key let go while it loads doesn't end it under this recording.
         mine = (who, threading.get_ident())
-        holds[mine] = time.monotonic() + HOLD
+        def there():
+            holds[mine] = time.monotonic() + HOLD
+            if select.select([self.connection], [], [], 0)[0] and not self.connection.recv(1, socket.MSG_PEEK):
+                raise Gone
         try:
-            said = listening.hear(audio)
+            there()
+            said = listening.hear(audio, there)
+        except (Gone, ConnectionError):
+            self.close_connection = True
+            return
         except Exception as error:
             print(f"could not read a recording: {error}", flush=True)
             return self.answer(422 if isinstance(error, ValueError) else 503, {"error": "that recording could not be read"})
@@ -388,7 +488,10 @@ class Handler(BaseHTTPRequestHandler):
             # The office sends what was said so far again and again: those say they are not the end.
             if not self.headers.get("x-more"):
                 holds.pop(who, None)
-        self.answer(200, said)
+        try:
+            self.answer(200, said)
+        except ConnectionError:
+            pass  # It gave up just now; its words are remembered for when it asks again.
 
     def names(self, who, ask):
         os.makedirs(WORDS, exist_ok=True)
