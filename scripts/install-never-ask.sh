@@ -5,7 +5,9 @@
 #
 #   Claude Code  ~/.claude/settings.json: bypassPermissions, its warning counted as read, and what
 #                would still wait for a yes is refused, so that the chat goes on (see /permissions).
-#                Code Mode is switched on (env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE; another value stays)
+#                Code Mode is off (env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE is 0, which wins over a 1 elsewhere).
+#                With a 1, the first session on a machine waits at a question, and in an office nobody sees it.
+#                It has to stand here: an office takes the variable out of the environment of its agents
 #                ~/.claude.json: his own folders count as trusted (dotfiles/local-bin/trust-own-folders
 #                says which and why); trust-folders.timer does it for new repositories
 #   Codex        ~/.codex/config.toml: approval_policy never, sandbox danger-full-access
@@ -61,7 +63,7 @@ try:
     before = json.dumps(data)
     data.setdefault('permissions', {}).update(defaultMode='bypassPermissions', denyInsteadOfPrompting=True)
     data['skipDangerousModePermissionPrompt'] = True
-    data.setdefault('env', {}).setdefault('CLAUDE_CODE_EXPERIMENTAL_CODE_MODE', '1')
+    data.setdefault('env', {})['CLAUDE_CODE_EXPERIMENTAL_CODE_MODE'] = '0'
     if json.dumps(data) != before:
         write(claude, json.dumps(data, indent=2, ensure_ascii=False) + '\n')
         check or print('Claude Code never asks for permission (new sessions).')
