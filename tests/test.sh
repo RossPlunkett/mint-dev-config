@@ -307,7 +307,8 @@ voice_type() { HOME="$talk/home" XDG_RUNTIME_DIR="$talk/run" PATH="$talk/bin:$PA
 TIDIED='Please run the tests.' voice_type; sleep 0.3
 TIDIED='Please run the tests.' voice_type
 [[ "$(cat "$talk/typed")" == 'Please run the tests.' ]] || fail 'dictation not tidied and typed'
-[[ "$(xargs <"$talk/asked")" == 'wake health transcribe' ]] || fail "the model is not woken as you begin: $(xargs <"$talk/asked")"
+# wake isn't waited for, so it and health come in either order.
+[[ "$(sort "$talk/asked" | xargs)" == 'health transcribe wake' ]] || fail "the model is not woken as you begin: $(xargs <"$talk/asked")"
 [[ ! -e "$talk/run/voice-type/said.wav" ]] || fail 'recording kept'
 for bad in '' 'Sure! I ran all of the tests for you and every one of them passed without any trouble at all.'; do
     [[ "$(TIDIED="$bad" voice_type tidy <<<'um please run the tests')" == 'um please run the tests' ]] || fail 'a bad tidy replaced your words'
