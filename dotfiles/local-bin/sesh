@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# The TODO agent's live session in a new kitty window (Super+D launcher, or by hand).
+#   sesh        on the desktop you are on
+#   sesh next   on the next free bspwm desktop, which is then shown
+# Finding the office and the agent is office-workers' job.
+set -uo pipefail
+workers="$HOME/.local/bin/office-workers" # by full path: the launcher has no shell PATH
+
+say() {
+    printf '%s\n' "$1" >&2
+    command -v notify-send >/dev/null 2>&1 && notify-send -a sesh "sesh" "$1" || true
+}
+
+case "$*" in
+    '') window=--window ;;
+    next) window=--window=next ;;
+    *) say 'usage: sesh [next]'; exit 2 ;;
+esac
+
+[[ -x "$workers" ]] || { say "$workers is not there: run agent-office update, or agent-office install where no office is yet."; exit 1; }
+out=$("$workers" attach "$window" 2>&1)
+code=$?
+# Exit 2 is a usage error, which these arguments are only to an office-workers from before attach --window.
+((code != 2)) || { say 'This office is too old for sesh: run agent-office update.'; exit 1; }
+if ((code)); then say "${out:-office-workers ended with exit code $code and said nothing.}"; elif [[ -n "$out" ]]; then printf '%s\n' "$out" >&2; fi
+exit "$code"

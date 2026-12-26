@@ -64,6 +64,7 @@ link_file "$ROOT/dotfiles/local-bin/voice-key" "$HOME/.local/bin/voice-key"
 link_file "$ROOT/dotfiles/local-bin/battery-warn" "$HOME/.local/bin/battery-warn"
 link_file "$ROOT/dotfiles/local-bin/office-open" "$HOME/.local/bin/office-open"
 link_file "$ROOT/dotfiles/local-bin/office-5379" "$HOME/.local/bin/office-5379"
+link_file "$ROOT/dotfiles/local-bin/sesh" "$HOME/.local/bin/sesh"
 # agent-office: the 5379's own launcher where its office is, the program for every other machine elsewhere.
 office_machine="$("$ROOT/dotfiles/local-bin/agent-office" machine)"
 if [[ -z "$office_machine" && (-e "$HOME/agent-office-5379" || -e "$HOME/.agent-office-5379") ]]; then
@@ -110,6 +111,9 @@ sed "s|@HOME@|$HOME|g" "$ROOT/dotfiles/applications/chrome-clean-link.desktop" \
 # Super+D → office: tunnel to the Agent Office and open it incognito.
 sed "s|@HOME@|$HOME|g" "$ROOT/dotfiles/applications/office.desktop" \
     >"$HOME/.local/share/applications/office.desktop"
+# Super+D → sesh: the TODO agent's session in a kitty window.
+sed "s|@HOME@|$HOME|g" "$ROOT/dotfiles/applications/sesh.desktop" \
+    >"$HOME/.local/share/applications/sesh.desktop"
 # Num Lock on at every login (bspwm, i3 and Cinnamon all start what is here); Super+N switches it.
 mkdir -p "$HOME/.config/autostart"
 sed "s|@HOME@|$HOME|g" "$ROOT/dotfiles/applications/num-lock.desktop" >"$HOME/.config/autostart/num-lock.desktop"

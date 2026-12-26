@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=sesh
+Comment=Open the TODO agent's live session in a terminal on this desktop
+Exec=@HOME@/.local/bin/sesh
+TryExec=@HOME@/.local/bin/sesh
+Icon=utilities-terminal
+Terminal=false
+StartupNotify=false
+Categories=Development;

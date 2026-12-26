@@ -5,7 +5,7 @@
 #                                 then installs it, adds it to the other offices and starts it. Run it again to go on
 #                                 where it stopped
 #
-#   agent-office install          clone the office into its install directory, build it, put office-tasks on PATH,
+#   agent-office install          clone the office into its install directory, build it, put its commands on PATH,
 #                                 install the worker tools
 #   agent-office update           fast-forward the install to origin's branch (dev), rebuild, restart it if it was running;
 #                                 its agents keep working in their terminals meanwhile.
@@ -381,10 +381,10 @@ install_tools() {
 }
 
 install_cli() {
-  # office-tasks on PATH (~/.local/bin), pointing at this install, so sessions outside the office reach its cards even
-  # while it's stopped. Only an install that has install-cli (an older one would start an office instead); never fatal.
-  [[ -f "$INSTALL/dist/server/server/install-cli.js" ]] || { say "this install has no install-cli yet: office-tasks not put on PATH"; return 0; }
-  (cd "$INSTALL" && node bin/agent-office.js install-cli) || say "office-tasks wasn't put on PATH (see above); the office is fine"
+  # office-tasks, office-codex and office-workers on PATH (~/.local/bin), pointing at this install, so sessions outside the
+  # office reach it, its cards even while it's stopped. Only an install that has install-cli (an older one would start an office instead); never fatal.
+  [[ -f "$INSTALL/dist/server/server/install-cli.js" ]] || { say "this install has no install-cli yet: office-tasks and office-workers not put on PATH"; return 0; }
+  (cd "$INSTALL" && node bin/agent-office.js install-cli) || say "office-tasks and office-workers weren't put on PATH (see above); the office is fine"
 }
 
 voice_keys() {
@@ -551,7 +551,7 @@ cmd_serve() {
     unset AGENT_OFFICE_UNLOCKED
     [[ -n "${AGENT_OFFICE_PASSWORD:-}" ]] || die "no password: agent-office password"
   fi
-  # AGENT_OFFICE_INSTALLED: an installed office, which records its home in ~/.config/agent-office/dir for office-tasks.
+  # AGENT_OFFICE_INSTALLED: an installed office, which records its home in ~/.config/agent-office/dir for office-tasks and office-workers.
   exec env "${EXTRA_ENV[@]}" AGENT_OFFICE_INSTALLED=1 AGENT_OFFICE_HOME="$OFFICE_HOME" AGENT_OFFICE_PROJECTS="$PROJECTS" PORT="$PORT" \
     node bin/agent-office.js --port "$PORT" --host "$(host_now)" "${EXTRA_ARGS[@]}"
 }
