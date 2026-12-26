@@ -66,6 +66,7 @@ automake
 bison
 ccache
 clang
+clang-tidy
 cmake
 curl
 fd-find
