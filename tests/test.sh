@@ -45,6 +45,26 @@ HOME="$home" "$ROOT/install-config.sh" --no-dconf >/dev/null
 head -1 "$home/.ssh/config" | grep -qx 'Host mine' || fail 'own ssh config not kept first'
 pass 'new links, link handler and OMP config apply without replacing OMP settings'
 
+# sesh: linked, in the launcher by its real path, asks the office's command (a stand-in) and says what is missing.
+[[ "$(readlink -f "$home/.local/bin/sesh")" == "$ROOT/dotfiles/local-bin/sesh" ]] || fail 'sesh not linked'
+grep -qx "Exec=$home/.local/bin/sesh" "$home/.local/share/applications/sesh.desktop" &&
+    grep -qx "TryExec=$home/.local/bin/sesh" "$home/.local/share/applications/sesh.desktop" || fail 'sesh launcher path not set'
+sesh="$work/sesh"; mkdir -p "$sesh/.local/bin" "$sesh/bin"
+printf '#!/bin/sh\nprintf "%%s\\n" "$4" >>"$HOME/said"\n' >"$sesh/bin/notify-send"; chmod +x "$sesh/bin/notify-send"
+run_sesh() { : >"$sesh/said"; code=0; HOME="$sesh" PATH="$sesh/bin:$PATH" "$ROOT/dotfiles/local-bin/sesh" "$@" >/dev/null 2>"$sesh/err" || code=$?; }
+run_sesh
+[[ "$code" == 1 ]] && grep -q 'agent-office update' "$sesh/err" && grep -q 'agent-office update' "$sesh/said" || fail 'a missing office-workers is not said'
+printf '#!/bin/sh\necho "$*" >>"$HOME/asked"\n[ ! -s "$HOME/answer" ] || { echo "no kitty here" >&2; exit "$(cat "$HOME/answer")"; }\n' >"$sesh/.local/bin/office-workers"
+chmod +x "$sesh/.local/bin/office-workers"
+run_sesh; [[ "$code" == 0 && ! -s "$sesh/said" ]] || fail 'sesh fails or speaks up when all is well'
+run_sesh next; [[ "$code" == 0 ]] || fail 'sesh next fails'
+[[ "$(cat "$sesh/asked")" == $'attach --window\nattach --window=next' ]] || fail "sesh asks the wrong thing: $(cat "$sesh/asked")"
+echo 1 >"$sesh/answer"; run_sesh
+[[ "$code" == 1 && "$(cat "$sesh/said")" == 'no kitty here' ]] || fail "the office's sentence is not passed on"
+echo 2 >"$sesh/answer"; run_sesh
+[[ "$code" == 1 ]] && grep -q 'too old' "$sesh/said" || fail 'a too old office-workers is not said'
+pass 'sesh opens the session by the office and says what is missing'
+
 # The bspwm rice links its tracked files, and every rice renders and names a recorded wallpaper.
 grep -qx 'xsetroot -cursor_name left_ptr' "$ROOT/dotfiles/bspwm/bspwmrc" || fail 'bspwm background cursor not initialized'
 grep -Fq '"$polkit" &' "$ROOT/dotfiles/bspwm/bspwmrc" && grep -qx policykit-1-gnome "$ROOT/manifests/apt.txt" || fail 'bspwm has no password window for programs that need root'

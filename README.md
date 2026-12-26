@@ -151,6 +151,8 @@ Links open through `chrome-clean-link`, the default browser handler: a new `chro
 
 **Super+D → office** (`office-open`) opens the Agent Office in a Chrome incognito window on the current desktop. It reuses a live tunnel on `localhost:4600`, otherwise starts `~/dev/new-agent-office/scripts/startOffice.sh --no-open` in the background (log: `$XDG_RUNTIME_DIR/office-tunnel.log`) and waits up to 30s. The tunnel stays up after the window closes; stop it with `pkill -f "railway.sh open --name oaken-delta"`. `OFFICE_REPO` and `OFFICE_PORT` override the checkout and port. `office-open next` or `office-open <desktop>` instead puts the window, fullscreen, on the first empty desktop of the focused monitor or the named one (created if absent). It detects the running window manager (`wmctrl -m`, then the process list), falling back to bspwm, then i3; `OFFICE_WM=bspwm|i3` forces one. The `/runoffice` skill uses this.
 
+**Super+D → sesh** (or `sesh` in a shell) opens the TODO agent's live Claude Code session in a new kitty window on the current desktop, `sesh next` on the next free bspwm desktop. It needs this machine's office installed and running (`agent-office update` if it says it is too old).
+
 **Machines stay awake, with the screen lit and unlocked, by default:** bootstrap runs `scripts/install-always-on.sh`, which blocks automatic sleep while logged in, ignores the lid, and turns off screen blanking, dimming and locking in Cinnamon, i3 and bspwm. Anyone with physical access gets the logged-in session. `./scripts/install-always-on.sh --disable` restores sleep and locking. Displays use i3 and X defaults; per-desk monitor layouts are not recorded here.
 
 ## bspwm rice session
