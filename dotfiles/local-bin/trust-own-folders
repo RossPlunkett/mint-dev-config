@@ -4,7 +4,8 @@
 "Anything inside the dev folder on any of these machines is yes, trusted" (Ross, 23 December 2026). Without
 it a new session, also an office's TODO agent, stands at that question until someone presses a key there.
 
-  trust-own-folders           ~/dev and the projects of an office (~/office-*/floors), with every repository in them
+  trust-own-folders           ~/dev and the projects of an office (~/office-*/floors), with every repository in them;
+                              this configuration, and what an office keeps beside them: its program, data and codex
   trust-own-folders --check   writes nothing, and exits 1 where a folder is missing
 
 Claude Code (looked at on 2.1.357) asks for every git repository by itself: a yes for the folder above it does
@@ -39,6 +40,9 @@ def repositories(root):
 
 roots = [f'{home}/dev'] + sorted(glob.glob(f'{home}/office-*/floors'))
 folders = [f for root in roots if os.path.isdir(root) for f in dict.fromkeys([root, *sorted(repositories(root))])]
+setup = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+beside = [setup] + sorted(f for p in ('office-codex', 'agent-office*', 'office-data/*') for f in glob.glob(f'{home}/{p}'))
+folders = list(dict.fromkeys(folders + [f for f in beside if os.path.exists(f'{f}/.git')]))
 
 
 def load():

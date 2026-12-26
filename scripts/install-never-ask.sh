@@ -5,8 +5,9 @@
 #
 #   Claude Code  ~/.claude/settings.json: bypassPermissions, its warning counted as read, and what
 #                would still wait for a yes is refused, so that the chat goes on (see /permissions).
-#                Code Mode is off (env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE is 0, which wins over a 1 elsewhere).
-#                With a 1, the first session on a machine waits at a question, and in an office nobody sees it.
+#                Code Mode is off (env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE is 0, which wins over a 1 elsewhere),
+#                and on where ~/.config/mint-dev-config/code-mode exists: a machine that only writes code.
+#                There the first session waits at a question, in an office unseen: README, "Agents never ask".
 #                It has to stand here: an office takes the variable out of the environment of its agents
 #                ~/.claude.json: his own folders count as trusted (dotfiles/local-bin/trust-own-folders
 #                says which and why); trust-folders.timer does it for new repositories
@@ -63,7 +64,8 @@ try:
     before = json.dumps(data)
     data.setdefault('permissions', {}).update(defaultMode='bypassPermissions', denyInsteadOfPrompting=True)
     data['skipDangerousModePermissionPrompt'] = True
-    data.setdefault('env', {})['CLAUDE_CODE_EXPERIMENTAL_CODE_MODE'] = '0'
+    code_mode = os.path.exists(os.path.expanduser('~/.config/mint-dev-config/code-mode'))
+    data.setdefault('env', {})['CLAUDE_CODE_EXPERIMENTAL_CODE_MODE'] = '1' if code_mode else '0'
     if json.dumps(data) != before:
         write(claude, json.dumps(data, indent=2, ensure_ascii=False) + '\n')
         check or print('Claude Code never asks for permission (new sessions).')
