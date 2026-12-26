@@ -11,7 +11,7 @@ say() {
     command -v notify-send >/dev/null 2>&1 && notify-send -a sesh "sesh" "$1" || true
 }
 
-case "${1-}" in
+case "$*" in
     '') window=--window ;;
     next) window=--window=next ;;
     *) say 'usage: sesh [next]'; exit 2 ;;
@@ -22,5 +22,5 @@ out=$("$workers" attach "$window" 2>&1)
 code=$?
 # Exit 2 is a usage error, which these arguments are only to an office-workers from before attach --window.
 ((code != 2)) || { say 'This office is too old for sesh: run agent-office update.'; exit 1; }
-if ((code)); then say "$out"; elif [[ -n "$out" ]]; then printf '%s\n' "$out" >&2; fi
+if ((code)); then say "${out:-office-workers ended with exit code $code and said nothing.}"; elif [[ -n "$out" ]]; then printf '%s\n' "$out" >&2; fi
 exit "$code"

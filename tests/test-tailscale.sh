@@ -90,7 +90,8 @@ for launcher in agent-office office-5379; do
 done
 mkdir -p "$origin/src/server"; touch "$origin/src/server/tailnet-listener.ts"
 git -C "$origin" add -A; git -C "$origin" "${export_git[@]}" commit -q -m 'over Tailscale only'
-stub npm 'echo "npm $*" >>"$WORK/calls"; mkdir -p dist/server/server; touch dist/server/server/cli.js'
+stub npm 'echo "npm $*" >>"$WORK/calls"; mkdir -p dist/server/server; touch dist/server/server/{cli,install-cli}.js'
+stub node 'echo "node $*" >>"$WORK/calls"'
 for launcher in agent-office office-5379; do
     case "$launcher" in
         agent-office) install="$HOME/agent-office-x230" me=x230; run() { AGENT_OFFICE_MACHINE=x230 "$ROOT/dotfiles/local-bin/agent-office" "$@"; } ;;
@@ -108,6 +109,7 @@ for launcher in agent-office office-5379; do
     fi
     run update --anyway >/dev/null 2>&1 || fail "$launcher update --anyway refused"
     [[ -f "$install/src/server/tailnet-listener.ts" ]] || fail "$launcher did not update"
+    grep -qx 'node bin/agent-office.js install-cli' "$work/calls" || fail "$launcher does not put the office's commands on PATH"
     status NeedsLogin '{}' ''
     run update >/dev/null 2>&1 || fail "$launcher: the next update is refused too, with nothing left to lose"
 done

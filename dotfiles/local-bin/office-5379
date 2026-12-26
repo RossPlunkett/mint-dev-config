@@ -66,6 +66,8 @@ build() {
     cd "$INSTALL"
     npm ci
     [[ -f $INSTALL/dist/server/server/cli.js ]] || { echo "office-5379: the build did not produce dist/server/server/cli.js" >&2; exit 1; }
+    # office-tasks, office-codex and office-workers in ~/.local/bin, as agent-office does it (sesh needs the last); never fatal.
+    [[ ! -f $INSTALL/dist/server/server/install-cli.js ]] || node bin/agent-office.js install-cli || echo "office-5379: office-tasks and office-workers weren't put on PATH (see above); the office is fine"
 }
 
 update() {
@@ -111,7 +113,8 @@ start() {
     local host=()
     [[ ! -f $TAILNET_BUILT || ${AGENT_OFFICE_UNLOCKED:-} == 1 ]] || host=(--host tailnet)
     # Own session, so quit stops the office and every worker process it started.
-    setsid nohup npm start -- --port "$PORT" ${host[@]+"${host[@]}"} "$@" >>"$LOG" 2>&1 </dev/null &
+    # AGENT_OFFICE_INSTALLED: it records its home, where office-tasks and office-workers look for it.
+    AGENT_OFFICE_INSTALLED=1 setsid nohup npm start -- --port "$PORT" ${host[@]+"${host[@]}"} "$@" >>"$LOG" 2>&1 </dev/null &
     echo $! >"$PIDFILE"
     echo "office-5379 starting on http://localhost:$PORT (pid $!, log $LOG)"
     echo "The sign-in link and password are printed in the log: office-5379 log"

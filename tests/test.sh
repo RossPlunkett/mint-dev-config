@@ -58,6 +58,7 @@ printf '#!/bin/sh\necho "$*" >>"$HOME/asked"\n[ ! -s "$HOME/answer" ] || { echo 
 chmod +x "$sesh/.local/bin/office-workers"
 run_sesh; [[ "$code" == 0 && ! -s "$sesh/said" ]] || fail 'sesh fails or speaks up when all is well'
 run_sesh next; [[ "$code" == 0 ]] || fail 'sesh next fails'
+run_sesh next 3; [[ "$code" == 2 ]] && grep -q 'usage: sesh' "$sesh/err" || fail 'sesh takes what it does not know'
 [[ "$(cat "$sesh/asked")" == $'attach --window\nattach --window=next' ]] || fail "sesh asks the wrong thing: $(cat "$sesh/asked")"
 echo 1 >"$sesh/answer"; run_sesh
 [[ "$code" == 1 && "$(cat "$sesh/said")" == 'no kitty here' ]] || fail "the office's sentence is not passed on"
