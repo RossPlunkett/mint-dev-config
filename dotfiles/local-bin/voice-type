@@ -9,6 +9,7 @@
 # Haiku to be tidied; VOICE_TYPE_RAW=1 skips that and nothing leaves the machine.
 # A recording that ends lies in ~/.local/state/voice-type and is deleted only once its words are typed. When that fails it
 # stays there, and `voice-type again` types the newest of them, without Enter.
+# The text of the last twenty lies in ~/.local/state/voice-said, the newest last: what never reached a window is still there.
 # For programs that speak to you, in $XDG_RUNTIME_DIR/voice-type: while `pid` names a running pw-record, you talk, and they
 # are silent; three quarters of a second after it they go on, or after a second and a half begin; when `tapped` gets newer, you tapped the key shortly, and what they were
 # saying ends for good.
@@ -19,6 +20,8 @@ listen="${VOICE_LISTEN_URL:-http://127.0.0.1:8182}"
 mkdir -p "$dir"
 chmod 700 "$dir"
 kept="${XDG_STATE_HOME:-$HOME/.local/state}/voice-type"
+said="${XDG_STATE_HOME:-$HOME/.local/state}/voice-said"
+typist="${VOICE_TYPE_TYPIST:-$(dirname "$(readlink -f "$0")")/voice-typist}"
 wav="$dir/said.wav" pid="$dir/pid" free="$dir/free"
 sounds="$(dirname "$(readlink -f "$0")")/../sounds"
 # Two notes, up when it listens without a key held and down when it no longer does.
@@ -93,9 +96,25 @@ back() {
     local i
     for ((i = 0; i < ${VOICE_TYPE_WAIT:-60}; i++)); do sleep 1; curl -fsS --max-time 2 "$listen/health" >/dev/null 2>&1 && return; done
 }
+# The text on stdin goes into a file of its own, $1; only the newest twenty stay.
+note() {
+    mkdir -p "$said"; chmod 700 "$said"
+    (umask 077; cat >"$said/$1")
+    ls "$said" | head -n -20 | while read -r old; do rm -f "$said/$old"; done
+}
+# Types the text on stdin; anything as $1 presses Enter too. Without the typist here (3) xdotool does it.
+typed() {
+    local text code=0
+    text="$(cat)"
+    printf '%s' "$text" | "$typist" ${1:+--enter} || code=$?
+    if ((code != 3)); then return "$code"; fi
+    printf '%s' "$text" | xdotool type --clearmodifiers --delay 4 --file - || return 1
+    if [[ -n "${1:-}" ]]; then sleep 0.15; xdotool key --clearmodifiers Return; fi
+}
 # Types what was said in the recording $1, and only then deletes it; `send` as $2 presses Enter too.
 write() {
-    local mine="$1" text
+    local mine="$1" send='' text name
+    [[ "${2:-}" != send ]] || send=1
     # One after the other: two that waited for the service would type into each other.
     exec 9<"$kept"; flock 9
     [[ -e "$mine" ]] || return 0
@@ -107,10 +126,12 @@ write() {
     }
     [[ -n "$text" ]] || { rm -f "$mine"; say 'Heard nothing'; exit 0; }
     # On one line: a line break would be typed as Enter, and send it.
-    printf '%s' "$text" | tidy | tr -s '\n\t ' ' ' | xdotool type --clearmodifiers --delay 4 --file - || { say 'Not typed, but kept. Later: voice-type again' 10000; exit 1; }
+    name="$(date +%F-%H%M%S-%N).txt"
+    printf '%s\n' "$text" | note "$name" || true
+    text="$(printf '%s' "$text" | tidy | tr -s '\n\t ' ' ')"
+    printf '%s\n' "$text" | note "$name" || true
+    printf '%s' "$text" | typed "$send" || { say 'Not typed, but kept. Later: voice-type again' 10000; exit 1; }
     rm -f "$mine"
-    # A moment, so that a terminal takes it for a key and not for the end of pasted text.
-    if [[ "${2:-}" == send ]]; then sleep 0.15; xdotool key --clearmodifiers Return; fi
 }
 again() {
     local last

@@ -1,0 +1,95 @@
+#!/usr/bin/python3
+"""Types the text on stdin into the window in front, for voice-type; `--enter` presses Enter after it.
+
+While a key of the number pad is held, the program that has that key (voice-key, the office) gets the whole keyboard, and
+letters typed meanwhile never reach the window. With Shift, Ctrl, Alt or Super held they would be shortcuts. So before
+every letter it looks whether such a key is down, and waits until it is let go. Usage: voice-typist [--enter] < text
+Exit 0 typed, 1 not all of it, 3 it can't type here and nothing was typed.
+"""
+import subprocess
+import sys
+import time
+
+try:
+    from Xlib import X, XK, display, error
+    from Xlib.ext import xtest
+except ImportError as e:
+    print(f'voice-typist: {e}', file=sys.stderr)
+    sys.exit(3)
+
+DELAY = 0.004
+NAMES = {'\n': 'Return', '\t': 'Tab'}
+
+
+class Typist:
+    def __init__(self):
+        self.d = display.Display()
+        self.shift = self.d.keysym_to_keycode(XK.XK_Shift_L)
+        first, last = self.d.display.info.min_keycode, self.d.display.info.max_keycode
+        rows = self.d.get_keyboard_mapping(first, last - first + 1)
+        pad = {sym for name in dir(XK) if name.startswith('XK_KP_') for sym in [getattr(XK, name)]}
+        mods = self.d.get_modifier_mapping()
+        self.wait_for = {c for i in (X.ShiftMapIndex, X.ControlMapIndex, X.Mod1MapIndex, X.Mod4MapIndex, X.Mod5MapIndex) for c in mods[i] if c}
+        self.wait_for |= {first + i for i, row in enumerate(rows) if pad & set(row)}
+        # Which key, and whether with Shift: letters and signs of the layout in use, its first group.
+        self.keys = {}
+        for i, row in enumerate(rows):
+            for shifted, sym in enumerate(row[:2]):
+                if sym and first + i not in self.wait_for:
+                    self.keys.setdefault(sym, (first + i, bool(shifted)))
+
+    def ready(self):
+        """Waits until none of those keys is down."""
+        while True:
+            down = self.d.query_keymap()
+            if not any(down[c // 8] >> (c % 8) & 1 for c in self.wait_for):
+                return
+            time.sleep(0.02)
+
+    def press(self, code, shifted):
+        if shifted:
+            xtest.fake_input(self.d, X.KeyPress, self.shift)
+        xtest.fake_input(self.d, X.KeyPress, code)
+        xtest.fake_input(self.d, X.KeyRelease, code)
+        if shifted:
+            xtest.fake_input(self.d, X.KeyRelease, self.shift)
+        self.d.sync()
+
+    def type(self, text):
+        for letter in text:
+            sym = XK.string_to_keysym(NAMES[letter]) if letter in NAMES else ord(letter) if ord(letter) < 256 else 0x1000000 + ord(letter)
+            key = self.keys.get(sym)
+            self.ready()
+            if key:
+                code, shifted = key
+                # Caps Lock turns letters round.
+                if letter.isalpha() and self.d.screen().root.query_pointer().mask & X.LockMask:
+                    shifted = not shifted
+                self.press(code, shifted)
+            else:
+                # Not on this keyboard: xdotool lends it a key for a moment.
+                subprocess.run(['xdotool', 'type', '--delay', '4', '--', letter], check=True)
+            time.sleep(DELAY)
+
+
+def main():
+    text = sys.stdin.read()
+    try:
+        typist = Typist()
+    except error.DisplayError as e:
+        print(f'voice-typist: no X11 desktop: {e}', file=sys.stderr)
+        sys.exit(3)
+    try:
+        typist.type(text)
+        if '--enter' in sys.argv[1:]:
+            # A moment, so that a terminal takes it for a key and not for the end of pasted text.
+            time.sleep(0.15)
+            typist.ready()
+            typist.press(*typist.keys[XK.XK_Return])
+    except (error.ConnectionClosedError, OSError, subprocess.CalledProcessError, KeyError) as e:
+        print(f'voice-typist: {e}', file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == '__main__':
+    main()

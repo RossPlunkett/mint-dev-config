@@ -303,7 +303,9 @@ printf '#!/usr/bin/env bash\nif [[ $1 == key ]]; then echo "${@: -1}" >"%s/press
 printf '#!/usr/bin/env bash\n' >"$talk/bin/notify-send"
 printf '#!/usr/bin/env bash\necho "${1##*-}" >>"%s/played"\n' "$talk" >"$talk/bin/paplay"
 chmod +x "$talk"/bin/*
-voice_type() { HOME="$talk/home" XDG_RUNTIME_DIR="$talk/run" PATH="$talk/bin:$PATH" "$ROOT/dotfiles/local-bin/voice-type" "$@"; }
+# Never the real typist here: it would type into whatever window is in front of the person who runs this.
+printf '#!/bin/sh\nexit 3\n' >"$talk/bin/typist"; chmod +x "$talk/bin/typist"
+voice_type() { HOME="$talk/home" VOICE_TYPE_TYPIST="$talk/bin/typist" XDG_RUNTIME_DIR="$talk/run" PATH="$talk/bin:$PATH" "$ROOT/dotfiles/local-bin/voice-type" "$@"; }
 TIDIED='Please run the tests.' voice_type; sleep 0.3
 TIDIED='Please run the tests.' voice_type
 [[ "$(cat "$talk/typed")" == 'Please run the tests.' ]] || fail 'dictation not tidied and typed'
@@ -346,7 +348,13 @@ TIDIED='Run the tests now.' voice_type start; sleep 0.3; TIDIED='Run the tests n
 cp "$talk/xdotool" "$talk/bin/xdotool"; [[ -n "$(ls "$talk/home/.local/state/voice-type")" ]] || fail 'words that could not be typed are lost'
 sleep 1; : >"$talk/home/.local/state/voice-type/9999.wav"; voice_type again; TIDIED='Run the tests now.' voice_type again
 [[ "$(cat "$talk/typed")" == 'Run the tests now.' && -z "$(ls "$talk/home/.local/state/voice-type")" ]] || fail 'an empty recording hides a real one'
-pass 'dictation types tidied words, loses no recording, and can be dropped'
+# The text of the last twenty stays, whatever became of it in the window.
+notes="$talk/home/.local/state/voice-said"
+[[ "$(cat "$notes/$(ls "$notes" | tail -1)")" == 'Run the tests now.' ]] || fail 'the text of the last dictation is not kept'
+for i in {1..25}; do : >"$notes/2000-$i.txt"; done
+TIDIED='And once more.' voice_type start; sleep 0.3; TIDIED='And once more.' voice_type stop
+[[ "$(ls "$notes" | wc -l)" == 20 && "$(cat "$notes/$(ls "$notes" | tail -1)")" == 'And once more.' ]] || fail 'not the newest twenty texts are kept'
+pass 'dictation types tidied words, loses no recording or text, and can be dropped'
 
 # Project clones start on dev where the repository has one, else on its default branch.
 clones="$work/clones"
@@ -425,6 +433,7 @@ bash "$ROOT/tests/test-setup.sh"
 bash "$ROOT/tests/test-new-machine.sh"
 python3 "$ROOT/tests/test-listen-server.py"
 bash "$ROOT/tests/test-voice-key.sh"
+bash "$ROOT/tests/test-voice-typist.sh"
 bash "$ROOT/tests/test-android-studio.sh"
 bash "$ROOT/tests/test-release.sh"
 printf 'All workstation behavior checks passed.\n'
