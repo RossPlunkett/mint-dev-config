@@ -12,7 +12,7 @@ You were given the work, so you are its orchestrator: you plan it in slices, sta
 ## Slices
 
 - A slice is what one builder can finish and commit by itself, described in a handoff file in the repository (`temporary-handoffs/<topic>/<nn>-<slice>.md`), with what the slices share in one file beside them.
-- Before you plan, read the project's development docs yourself: its skill, the core references, and every reference of the areas the work touches, whole.
+- In an interview or a planning session with the person, and only then, read the project's development docs yourself first: its skill, the core references, and every reference of the areas the work touches, whole.
 - Every slice's handoff names its docs before its builder starts: the skill to load with its flags, the reference files to read, with the section, and those to edit so that they stay true. The builder knows only that and its work.
 - Two to five slices that belong together make a card or a task: put related small work together, so that two reviews are worth it. One slice alone only when it is a really big thing, or must go out at once.
 
