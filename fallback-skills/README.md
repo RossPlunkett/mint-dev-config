@@ -65,11 +65,13 @@ copy it came from and which upstream commit that copy matches, where known.
 ## pstack
 
 - Upstream: https://github.com/cursor/plugins.git, `pstack/skills/<name>`
-- Skills: `bro`, `unslop`. pstack's own `tdd` and `teach` are not included;
+- Skills: `blast-radius`, `bro`, `unslop`. pstack's own `tdd` and `teach` are not included;
   those names come from `matt`.
 - `bro`: `git archive` of commit `2d7c6569301f2aee62323e6067e09951131fbb3b`
   (2026-09-26T15:34:32-05:00) from the local sparse checkout
   `~/.local/share/cursor-plugins`.
+- `blast-radius`: `SKILL.md` of commit
+  `3f7f415a493a0d5d42c8a178469f0146e8e7f6a1`, downloaded 2026-12-27.
 - `unslop`: copied from the installed directory `~/.agents/skills/unslop`
   (dated 2026-09-26), not from the checkout. It differs from `unslop` at
   `2d7c656` by one extra step in "Process" (`3. Self-audit: ...`). The local
@@ -94,7 +96,7 @@ around it. Only the files inside each skill directory are bundled.
 - `ponytail-gain` cites the repository's `benchmarks/` and README. Ponytail's
   hooks, commands, MCP server and editor extensions are not installed.
 - pstack's agents, automations and the other pstack skills are not installed.
-  `bro` and `unslop` set `disable-model-invocation: true`, so they run only
+  `blast-radius`, `bro` and `unslop` set `disable-model-invocation: true`, so they run only
   when invoked explicitly.
 - Plugin manifests (`.claude-plugin/plugin.json` and similar) are not copied,
   so plugin-level metadata, versions and auto-update do not apply.

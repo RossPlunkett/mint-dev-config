@@ -50,6 +50,7 @@ ponytail	https://github.com/DietrichGebert/ponytail.git	skills/ponytail-debt	pon
 ponytail	https://github.com/DietrichGebert/ponytail.git	skills/ponytail-gain	ponytail-gain
 ponytail	https://github.com/DietrichGebert/ponytail.git	skills/ponytail-help	ponytail-help
 ponytail	https://github.com/DietrichGebert/ponytail.git	skills/ponytail-review	ponytail-review
+pstack	https://github.com/cursor/plugins.git	pstack/skills/blast-radius	blast-radius
 pstack	https://github.com/cursor/plugins.git	pstack/skills/bro	bro
 pstack	https://github.com/cursor/plugins.git	pstack/skills/unslop	unslop
 personal	bundled	agentic	agentic
