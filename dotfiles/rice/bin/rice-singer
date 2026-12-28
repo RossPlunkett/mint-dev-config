@@ -1,0 +1,24 @@
+#!/bin/bash
+# Super+M: to the window where the agents' messages are sung (class agent-singer), and back to where you were.
+# The program is new-agent-office's agent-singer/; ~/dev/agent-singer is a link to that folder.
+back="${XDG_RUNTIME_DIR:-/tmp}/rice-singer-back"
+open="${AGENT_SINGER:-$HOME/dev/agent-singer}/open"
+now="$(bspc query -N -n focused 2>/dev/null)"
+singer=
+for id in $(xdotool search --class '^agent-singer$' 2>/dev/null); do
+    # Chrome has hidden windows of the same class; only a real one is a node.
+    singer="$(bspc query -N -n "$(printf '0x%08X' "$id")" 2>/dev/null)" && [ -n "$singer" ] && break
+done
+if [ -n "$singer" ] && [ "$singer" = "$now" ]; then
+    # The window it came from may be closed by now.
+    bspc node "$(cat "$back" 2>/dev/null)" -f 2>/dev/null || bspc node last.window -f || bspc desktop last -f
+    exit
+fi
+printf '%s\n' "$now" >"$back"
+if [ -n "$singer" ]; then
+    bspc node "$singer" -f
+elif [ -x "$open" ]; then
+    exec "$open"
+else
+    notify-send -a 'Agent singer' 'The singing program is not on this computer yet'
+fi

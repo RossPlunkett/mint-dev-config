@@ -162,6 +162,7 @@ A third login session, **bspwm**, sits beside Cinnamon and i3 without touching e
 - `dotfiles/bspwm/bspwmrc` starts the session; `dotfiles/rice/` holds the keybindings (`sxhkdrc`, i3's keys plus the ones below), the `rice-*` scripts, templates for kitty, polybar, rofi, picom and dunst, and one `theme.env` per rice.
 - **Rices:** `Super+T` picks one with previews, `Super+Shift+T` steps to the next, or click the rice name on the bar. Kitty, the bar, borders, gaps, launcher, notifications and running Neovim restyle in place.
 - **Wallpapers:** `Super+B`/`Super+Shift+B` step through the current rice's wallpapers, `Super+Alt+B` picks one, or scroll on the rice name. Each rice remembers its last wallpaper.
+- **Singing agents:** `Super+M` goes to the window where you play what the agents say, wherever it is, and pressed again back to the window you came from. The program is new-agent-office's `agent-singer/`; link that folder to `~/dev/agent-singer`.
 - **Neovim:** `RICE_NVIM` is set only in this session, so the colorscheme follows the rice there and nowhere else. RossPlunkett/nvim's `init.lua` loads the hook.
 - **Wallpaper images** are Omarchy's artwork and stay out of Git: `manifests/wallpapers.tsv` pins each to an Omarchy commit and `scripts/install-rice.sh` downloads and scales them.
 - **picom v13** is built from source into `~/.local/bin` by `scripts/install-picom.sh`; Mint 22.3's v10 has no animations, and 27's v12.5 is not the version the templates are written for.
