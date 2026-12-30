@@ -17,7 +17,7 @@ ended stop; [[ ! -e "$answers" ]] || fail 'no word, yet a choice was written'
 ended stop fast; [[ "$(cat "$answers")" == fast ]] || fail 'the robot voice is not asked for'
 ended send good; [[ "$(cat "$answers")" == good ]] || fail 'the good voice is not back'
 printf 'ok - the key says which voice answers\n'
-# One desk: a key held says nothing until voice-key says it is meant; a toggle and two taps do at once, by the recorder's process.
+# One desk: `start` says nothing until voice-key says it is meant, which it does at once; a toggle does too, by the recorder's process.
 printf '#!/bin/sh\necho "$*" >>"%s/desk"\n' "$work" >"$work/bin/one-desk"; chmod +x "$work/bin/one-desk"
 ln -sf /bin/sleep "$work/bin/rec"; printf '#!/bin/sh\nexec "%s/bin/pw-record" 30\n' "$work" >"$work/bin/start-rec"
 rm "$work/bin/pw-record"; cp /bin/sleep "$work/pw-record.bin"; printf '#!/bin/sh\nexec "%s/pw-record.bin" 5\n' "$work" >"$work/bin/pw-record"; chmod +x "$work/bin/pw-record"

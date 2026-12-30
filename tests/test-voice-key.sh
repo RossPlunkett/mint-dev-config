@@ -37,6 +37,10 @@ xdotool keyup "$five"; sleep 0.6; did 'start meant free send good' 'letting that
 new; tap "$six"; press "$six" 0.7 0.1; tap "$six" 0.8; did 'start meant free free' 'a hold while it records, and a quick tap'; tap "$six"; did 'start meant free free stop good' 'and the tap that ends it'
 new; press "$six" 0.7 0.1; press "$six" 0.7 0.6; did 'start meant stop good' 'two holds, one soon after the other'
 new; tap "$six" 0.1; tap "$six" 0.7; did 'start meant free' 'two quick taps'; tap "$six" 0.1; tap "$six" 0.7; did 'start meant free stop good' 'two quick taps to end it'
+nine="$(xmodmap -pke | awk '/ KP_9( |$)/{print $2; exit}')"
+new; xdotool keydown "$five" sleep 0.8 key "$nine"; sleep 0.2; did 'start meant cancel' '9 with the key held'; xdotool keyup "$five"; sleep 0.6; did 'start meant cancel' 'letting go after 9'
+new; tap "$six"; press "$nine" 0.8 0.3; did 'start meant free cancel' '9 with nothing held'; new; tap "$six"; tap "$six"; did 'start meant free stop good' 'the recording after that'
+new; press "$five" 0.7 0.1; press "$nine" 0.05 0.6; did 'start meant cancel' '9 just after letting go'; new; press "$nine" 0.05 0.3; did '' '9 with nothing recording'
 new; xdotool key Caps_Lock; press "$six" 0.7 0.6; did 'start meant stop good' 'holding 6 with Caps Lock on'; xdotool key Caps_Lock
 ! XDG_RUNTIME_DIR="$work" "$work/bin/voice-key" 2>/dev/null || fail 'a second one ran beside the first'
 xdotool key "$lock"; sleep 2.6; locked() { xset q | grep -o 'Num Lock: *[a-z]*' | grep -o '[a-z]*$'; }
@@ -44,4 +48,4 @@ xdotool key "$lock"; sleep 2.6; locked() { xset q | grep -o 'Num Lock: *[a-z]*' 
 HOME="$work" XDG_RUNTIME_DIR="$work" "$ROOT/dotfiles/local-bin/num-lock" keep >/dev/null; sleep 2.6
 [[ "$(locked)" == on ]] || fail 'num-lock keep does not keep it on'
 : >"$work/num-lock.off"; xdotool key "$lock"; sleep 2.6; [[ "$(locked)" == off ]] || fail 'Num Lock switched off by hand was put on again'
-printf 'ok - 5 and 6 on the number pad, tapped or held with Num Lock on, record and type, and 5 sends\n'
+printf 'ok - 5 and 6 on the number pad, tapped or held with Num Lock on, record and type, 5 sends, and 9 throws away\n'

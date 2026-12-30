@@ -4,7 +4,8 @@
 Tap a key and talk; tap 5 or 6 again to end it, and the key that ends it says whether Enter is pressed. Or hold it (longer
 than HOLD) and talk: letting go ends it, unless a quick tap follows, which has it record on until the next
 tap. Held while it records with nothing held, a key changes nothing until it is let go: then it is as any hold. A second
-quick tap is passed over, so tapping twice does what tapping once does. The office's keys do the same (src/shared/crew-pad.ts).
+quick tap is passed over, so tapping twice does what tapping once does. 9 going down throws away what is being recorded,
+also with the key still held; it stays the office's key, and is only looked at while this records. The office's keys do the same (src/shared/crew-pad.ts).
 
 Only while Num Lock is on; with it off the program in front has the key. Started with the X11 session by
 ~/.config/autostart/voice-key.desktop, which scripts/install-voice.sh puts there. The Agent Office leaves a key alone
@@ -27,6 +28,10 @@ HOLD = 500
 # What comes this soon (ms) after a key's way up belongs to it; LATE (s) more to hear of it.
 SOON = 300
 LATE = 0.05
+# This throws a recording away; looked at every GLANCE seconds while there is one.
+DROP = 'KP_9'
+GLANCE = 0.03
+TALK = os.path.join(os.environ.get('XDG_RUNTIME_DIR', '/tmp'), 'voice-type')
 # `num-lock keep`: a keyboard plugged in may put Num Lock off, and then no key of the number pad talks. Looked at every
 # LOOK seconds; one that Super+N switched off stays off.
 KEEP = os.path.expanduser('~/.config/mint-dev-config/num-lock-keep')
@@ -46,6 +51,8 @@ class Keys:
             sys.exit(f'voice-key: no such key: {" ".join(names)}')
         self.have = None
         self.lost = set()  # Codes another program has.
+        self.nine = False  # It was down when last looked at.
+        self.ended = 0.0  # When voice-type was last told to end a recording.
 
     def masks(self, syms):
         codes = {code for sym in syms for code, _ in self.d.keysym_to_keycodes(sym)}
@@ -88,14 +95,25 @@ class Keys:
             xtest.fake_input(self.d, event, code)
         self.d.sync()
 
-    def next(self, until):
-        """The next press or release, as (pressed, code, ms); None when `until` came first. Not those of a key that repeats."""
+    def dropped(self):
+        """9 has just gone down."""
+        held, was = self.d.query_keymap(), self.nine
+        self.nine = any(held[code // 8] >> code % 8 & 1 for code, _ in self.d.keysym_to_keycodes(XK.string_to_keysym(DROP)))
+        return self.nine and not was
+
+    def next(self, until, records=False):
+        """The next press or release, as (pressed, code, ms); None when `until` came first; 'drop' when 9 went
+        down while it `records`. Not those of a key that repeats."""
         while True:
             while not self.d.pending_events():
                 left = LOOK if until is None else until - time.monotonic()
                 if left <= 0:
                     return None
-                if not select.select([self.d.fileno()], [], [], min(left, LOOK))[0]:
+                if records and self.dropped():
+                    return 'drop'
+                if not select.select([self.d.fileno()], [], [], min(left, GLANCE if records else LOOK))[0]:
+                    if records:
+                        continue
                     self.keep_on()
                     if until is None and self.lost:
                         self.take()  # One that another program had may be free now.
@@ -126,7 +144,13 @@ class Keys:
         down = let_go = tapped = over = until = None
         free = False
         while True:
-            got = self.next(until)
+            got = self.next(until, free or down is not None or let_go is not None)
+            if got == 'drop':
+                self.say('cancel')
+                over = down[0] if down else over
+                down = let_go = tapped = until = None
+                free = False
+                continue
             if got is None:
                 self.say(let_go)
                 let_go = until = None
@@ -140,6 +164,7 @@ class Keys:
                     continue
                 tapped = None
                 if not free and let_go is None:
+                    self.dropped()  # One that is down already throws nothing away.
                     self.say('start')
                     self.say('meant')
                 down, let_go, until = (code, at, free), None, None
@@ -163,8 +188,12 @@ class Keys:
         """`what`: a word for voice-type, or the code of the key that ends it. Typing waits for the words: the next press must
         not wait for that."""
         if isinstance(what, str):
+            # The one before still ends: its recorder and its file have to be out of the way first.
+            while what == 'start' and time.monotonic() - self.ended < 1.5 and any(os.path.exists(os.path.join(TALK, name)) for name in ('pid', 'said.wav')):
+                time.sleep(0.02)
             subprocess.run([TYPE, what])
         else:
+            self.ended = time.monotonic()
             subprocess.Popen([TYPE, self.have[1].get(what, 'stop'), 'good'])
 
 

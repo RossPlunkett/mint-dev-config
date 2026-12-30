@@ -11,8 +11,8 @@
 # stays there, and `voice-type again` types the newest of them, without Enter.
 # The text of the last twenty lies in ~/.local/state/voice-said, the newest last: what never reached a window is still there.
 # For programs that speak to you, in $XDG_RUNTIME_DIR/voice-type: while `pid` names a running pw-record, you talk, and they
-# are silent; three quarters of a second after it they go on, or after a second and a half begin; when `tapped` gets newer, you tapped the key shortly, and what they were
-# saying ends for good.
+# are silent; three quarters of a second after it they go on, or after a second and a half begin; when `tapped` gets newer, you threw a recording away, and what
+# they were saying ends for good.
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 dir="${XDG_RUNTIME_DIR:-/tmp}/voice-type"
@@ -144,12 +144,12 @@ again() {
 case "${1:-toggle}" in
     toggle) if recording; then stop; else start '🎤 Talk. Same key when done.'; quiet; fi ;;
     start) if ! recording; then start '🎤 Talk. Let go when done; a quick tap after that keeps it on.'; fi ;;
-    # A held key that is no tap (voice-key says so): `start` alone quiets nothing, so that a tap doesn't stutter your music.
+    # `start` alone quiets nothing: voice-key says this right after it.
     meant) if recording; then quiet; fi ;;
-    free) if recording; then : >"$free"; desk let-through; sound on; say '🎤 Listening. Tap 5 to send it, 6 to only type it.' 0; fi ;;
+    free) if recording; then : >"$free"; desk let-through; sound on; say '🎤 Listening. Tap 5 to send it, 6 to only type it, 9 to throw it away.' 0; fi ;;
     # Before the words are written down, so that the office knows by the time they arrive.
     stop | send) if recording; then if [[ -n "${2:-}" ]]; then printf '%s\n' "$2" >"$dir/answers" || true; fi; stop "$1"; fi ;;
-    # A short tap: nothing was said. Whoever speaks to you just then stops for good (they look at this file).
+    # Thrown away (voice-key: 9). Whoever speaks to you just then stops for good (they look at this file).
     cancel) : >"$dir/tapped"; if recording; then finish; rm -f "$wav"; tell done; say 'Dropped'; fi ;;
     unload) curl -fsS --max-time 60 -X POST -H 'x-voice: 1' -H 'content-length: 0' "$listen/free" >/dev/null || { printf 'voice-type: the listening service does not run, or is from before Parakeet\n' >&2; exit 1; } ;;
     tidy) tidy ;;
