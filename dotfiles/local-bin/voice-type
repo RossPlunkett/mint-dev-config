@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Talk instead of typing. Press the key, talk, press it again: what you said, without the
 # ums, is typed wherever the cursor is. `voice-type` toggles; `voice-type cancel` drops it. For a key that is
-# held while you talk (voice-key: 5 to 8 on the number pad): `voice-type start`, then `voice-type stop`, or
+# held while you talk (voice-key: 5 and 6 on the number pad): `voice-type start`, then `voice-type stop`, or
 # `voice-type send`, which also presses Enter. A second word, `fast` or `good`, is the voice the answers are wanted in
-# (5 and 6 the robot one): it is left in `answers` there, where the Agent Office reads it. Without one nothing changes.
+# (voice-key says `good`): it is left in `answers` there, where the Agent Office reads it. Without one nothing changes.
 # Speech becomes text on this machine (voice/listen-server.py), whose model loads while you talk and leaves the memory
 # again after five quiet minutes; `voice-type unload` has it leave now. Only that text goes to
 # Haiku to be tidied; VOICE_TYPE_RAW=1 skips that and nothing leaves the machine.
@@ -143,10 +143,10 @@ again() {
 
 case "${1:-toggle}" in
     toggle) if recording; then stop; else start '🎤 Talk. Same key when done.'; quiet; fi ;;
-    start) if ! recording; then start '🎤 Talk. Let go when done.'; fi ;;
+    start) if ! recording; then start '🎤 Talk. Let go when done; a quick tap after that keeps it on.'; fi ;;
     # A held key that is no tap (voice-key says so): `start` alone quiets nothing, so that a tap doesn't stutter your music.
     meant) if recording; then quiet; fi ;;
-    free) if recording; then : >"$free"; desk let-through; sound on; say '🎤 Listening. Tap the key twice when done; three times, or 6 or 8 twice, to send it.' 0; fi ;;
+    free) if recording; then : >"$free"; desk let-through; sound on; say '🎤 Listening. Tap 5 to send it, 6 to only type it.' 0; fi ;;
     # Before the words are written down, so that the office knows by the time they arrive.
     stop | send) if recording; then if [[ -n "${2:-}" ]]; then printf '%s\n' "$2" >"$dir/answers" || true; fi; stop "$1"; fi ;;
     # A short tap: nothing was said. Whoever speaks to you just then stops for good (they look at this file).

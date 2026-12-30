@@ -37,7 +37,7 @@ for _ in {1..50}; do [[ -s "$work/got" ]] && break; sleep 0.1; done
 xdotool key Num_Lock
 HOME="$work" XDG_RUNTIME_DIR="$work" "$work/bin/voice-key" & pids+=($!)
 sleep 0.7
-eight="$(xmodmap -pke | awk '/ KP_8( |$)/{print $2; exit}')"
+five="$(xmodmap -pke | awk '/ KP_5( |$)/{print $2; exit}')"
 typist() { printf '%s' "$1" | "$ROOT/dotfiles/local-bin/voice-typist" "${@:2}"; }
 got() { sleep 0.3; tr -d '^' <"$work/got"; }
 text="$(for i in {1..60}; do printf 'Word %d, "Yes" & no (50%%)? ' "$i"; done)"
@@ -45,7 +45,7 @@ typist "$text"; [[ "$(got)" == "$text" ]] || fail "typed: $(got | head -c 200)"
 before="$(wc -c <"$work/got")"
 # The key goes down in the middle of it, twice, and stays down for a while.
 typist "$text" --enter & t=$!
-for _ in 1 2; do sleep 0.4; xdotool keydown "$eight"; sleep 0.8; xdotool keyup "$eight"; done
+for _ in 1 2; do sleep 0.4; xdotool keydown "$five"; sleep 0.8; xdotool keyup "$five"; done
 wait "$t"; sleep 0.3
 [[ "$(tail -c "+$((before + 1))" "$work/got")" == "$text" ]] || fail "letters were lost while the key was held: $(( ${#text} + 1 - $(wc -c <"$work/got") + before )) of ${#text}"
 before="$(wc -c <"$work/got")"; xdotool keydown Shift_L; typist 'quiet' & t=$!; sleep 0.4
@@ -54,7 +54,7 @@ xdotool keyup Shift_L; wait "$t"; xdotool key Caps_Lock; typist 'Ab'; xdotool ke
 [[ "$(tail -c "+$((before + 1))" "$work/got")" == *'quietAb'*'caf'*' ok' ]] || fail "Shift, Caps Lock or a rare letter: $(tail -c "+$((before + 1))" "$work/got")"
 if [[ -n "${SHOW_OLD:-}" ]]; then
     before="$(wc -c <"$work/got")"; printf '%s' "$text" | xdotool type --clearmodifiers --delay 4 --file - & t=$!
-    sleep 0.4; xdotool keydown "$eight"; sleep 0.8; xdotool keyup "$eight"; wait "$t"; sleep 0.3
+    sleep 0.4; xdotool keydown "$five"; sleep 0.8; xdotool keyup "$five"; wait "$t"; sleep 0.3
     printf 'xdotool alone lost %d of %d letters\n' "$(( ${#text} - $(wc -c <"$work/got") + before ))" "${#text}"
 fi
 printf 'ok - every letter reaches the window, also while the next dictation is begun\n'

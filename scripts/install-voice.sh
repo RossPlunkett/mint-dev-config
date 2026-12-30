@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Talking to this machine, and it talking back. Bootstrap runs it: nothing takes memory until somebody talks.
-#   (default)   speech to text (voice-listen.service) for dictation (voice-type), and 5 to 8 on the number pad for it (voice-key)
+#   (default)   speech to text (voice-listen.service) for dictation (voice-type), and 5 and 6 on the number pad for it (voice-key)
 #   --speak     also the voices (voice-speak.service): needs ~/dev/OmniVoice and an NVIDIA card
 #   --disable   stops both and removes the services; models and voices are kept
 # They start with the machine, except where an office hosts the voices (agent-office voice host): there they start and
@@ -64,12 +64,12 @@ for unit in "${enable[@]}"; do
     printf 'Started %s. The first start downloads its model.\n' "$unit"
 done
 
-# 7 on the number pad, from this session on. It waits for a key another program still has, and there is only ever one.
+# 5 and 6 on the number pad, from this session on. It waits for a key another program still has, and there is only ever one.
 mkdir -p "$(dirname "$autostart")"
 sed "s|@HOME@|$HOME|g" "$ROOT/dotfiles/applications/voice-key.desktop" >"$autostart"
 if /usr/bin/python3 -c 'import Xlib' 2>/dev/null; then
     if [[ -n "${DISPLAY:-}" ]]; then setsid -f "$HOME/.local/bin/voice-key" >/dev/null 2>&1 || true; fi
-    printf 'Hold 7 on the number pad (Num Lock on), talk, and let go: the words are typed into the window in front. 8 also presses Enter; 5 and 6 are 7 and 8, answered in the robot voice.\n'
+    printf 'Tap 6 on the number pad (Num Lock on), talk, and tap it again, or hold it while you talk: the words are typed into the window in front. 5 also presses Enter.\n'
 else
     printf 'For the key on the number pad: sudo apt-get install python3-xlib\n'
 fi
